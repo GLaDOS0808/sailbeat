@@ -112,7 +112,7 @@ Page {
 
             DetailItem {
                 label: "Application"
-                value: "SailBeat v1.0.6"
+                value: "SailBeat v1.0.7"
             }
 
             Label {

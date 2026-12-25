@@ -1,5 +1,5 @@
 Name:       harbour-sailbeat
-Version:    1.0.6
+Version:    1.0.7
 Release:    1
 Summary:    Native YouTube Music client for Sailfish OS
 License:    GPLv3

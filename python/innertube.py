@@ -209,7 +209,7 @@ class InnerTubeClient:
 
     # --- Parsing helpers ---
 
-    def _parse_list_item(self, item, default_album="", default_album_id="", default_thumb=""):
+    def _parse_list_item(self, item, default_album="", default_album_id="", default_thumb="", default_artist=""):
         flex = item.get("flexColumns", [])
         title = ""
         subtitle_parts = []
@@ -306,7 +306,15 @@ class InnerTubeClient:
                 if not album and len(clean_parts) > 1 and kind == "song":
                     album = clean_parts[1]
 
-        subtitle = " • ".join(p for p in [artist, album] if p) or " • ".join(subtitle_parts[:2])
+        if not artist and default_artist and kind == "song":
+            artist = default_artist
+
+        if kind == "artist":
+            artist = title
+            # Keep audience/subscriber count as clean subtitle without repeating "Artist"
+            subtitle = " • ".join(p for p in subtitle_parts if p.lower() != "artist")
+        else:
+            subtitle = " • ".join(p for p in [artist, album] if p) or " • ".join(subtitle_parts[:2])
         thumb = _best_thumb(item.get("thumbnail", {})) or default_thumb
 
         if not title:
@@ -449,7 +457,18 @@ class InnerTubeClient:
         results = []
         seen = set()
 
-        # Check top card result if present
+        def _matches_category(item_kind):
+            if category == "songs":
+                return item_kind == "song"
+            if category == "albums":
+                return item_kind == "album"
+            if category == "artists":
+                return item_kind == "artist"
+            if category == "playlists":
+                return item_kind == "playlist"
+            return True
+
+        # Check top card result (and its nested highlights) if present
         for card in _walk(data, "musicCardShelfRenderer"):
             title = _runs_text(card.get("title", {})).strip()
             subtitle = _runs_text(card.get("subtitle", {})).strip()
@@ -457,58 +476,69 @@ class InnerTubeClient:
             nav = card.get("title", {}).get("runs", [{}])[0].get("navigationEndpoint", {})
             vid = nav.get("watchEndpoint", {}).get("videoId", "")
             bid = nav.get("browseEndpoint", {}).get("browseId", "")
+            card_default_artist = ""
             if title and (vid or bid):
                 kind = "song" if vid else ("artist" if bid.startswith("UC") else ("album" if bid.startswith("MPRE") else "playlist"))
-                key = (kind, vid or bid)
-                if key not in seen:
-                    seen.add(key)
-                    # Parse subtitle parts cleanly (e.g. "Song • TUIDE • 2:20")
-                    raw_parts = [p.strip() for p in re.split(r"[•·]", subtitle) if p.strip()]
-                    card_dur = ""
-                    card_artist = ""
-                    for p in raw_parts:
-                        if re.match(r"^(?:\d+:)?\d+:\d+$", p):
-                            card_dur = p
-                        elif p.lower() in ("song", "video", "album", "ep", "single", "artist", "playlist", "podcast"):
-                            continue
-                        elif re.search(r"\b(plays|views|subscribers|monthly)\b", p, re.I):
-                            continue
-                        elif not card_artist:
-                            card_artist = p
-                    results.append({
-                        "kind": kind,
-                        "videoId": vid,
-                        "browseId": bid,
-                        "title": title,
-                        "artist": title if kind == "artist" else (card_artist or "Unknown Artist"),
-                        "artistId": bid if kind == "artist" else "",
-                        "album": title if kind == "album" else "",
-                        "albumId": bid if kind == "album" else "",
-                        "subtitle": card_artist or subtitle,
-                        "duration": card_dur,
-                        "durationSec": _parse_duration_sec(card_dur),
-                        "thumb": thumb,
-                    })
+                # Parse subtitle parts cleanly (e.g. "Song • TUIDE • 2:20" or "Artist • 15M monthly audience")
+                raw_parts = [p.strip() for p in re.split(r"[•·]", subtitle) if p.strip()]
+                card_dur = ""
+                card_artist = ""
+                meta_parts = []
+                for p in raw_parts:
+                    if re.match(r"^(?:\d+:)?\d+:\d+$", p):
+                        card_dur = p
+                    elif p.lower() in ("song", "video", "album", "ep", "single", "artist", "playlist", "podcast"):
+                        continue
+                    elif re.search(r"\b(plays|views|subscribers|monthly)\b", p, re.I):
+                        meta_parts.append(p)
+                    elif not card_artist:
+                        card_artist = p
+                card_default_artist = title if kind == "artist" else card_artist
+                if _matches_category(kind):
+                    key = (kind, vid or bid)
+                    if key not in seen:
+                        seen.add(key)
+                        clean_sub = " • ".join(meta_parts) if kind == "artist" else (card_artist or " • ".join(meta_parts))
+                        results.append({
+                            "kind": kind,
+                            "videoId": vid,
+                            "browseId": bid,
+                            "title": title,
+                            "artist": title if kind == "artist" else (card_artist or "Unknown Artist"),
+                            "artistId": bid if kind == "artist" else "",
+                            "album": title if kind == "album" else "",
+                            "albumId": bid if kind == "album" else "",
+                            "subtitle": clean_sub,
+                            "duration": card_dur,
+                            "durationSec": _parse_duration_sec(card_dur),
+                            "thumb": thumb,
+                        })
 
-        for shelf in _walk(data, "musicShelfRenderer"):
-            for content in shelf.get("contents", []):
+            # Parse nested top-card items (e.g. an artist's top songs under the top card)
+            for content in card.get("contents", []):
                 if "musicResponsiveListItemRenderer" not in content:
                     continue
-                parsed = self._parse_list_item(content["musicResponsiveListItemRenderer"])
-                if not parsed:
-                    continue
-                if category == "songs" and parsed["kind"] != "song":
-                    continue
-                if category == "albums" and parsed["kind"] != "album":
-                    continue
-                if category == "artists" and parsed["kind"] != "artist":
-                    continue
-                if category == "playlists" and parsed["kind"] != "playlist":
+                parsed = self._parse_list_item(
+                    content["musicResponsiveListItemRenderer"],
+                    default_artist=card_default_artist,
+                )
+                if not parsed or not _matches_category(parsed["kind"]):
                     continue
                 key = (parsed["kind"], parsed["videoId"] or parsed["browseId"])
                 if key not in seen:
                     seen.add(key)
                     results.append(parsed)
+
+        # Walk all list items across both itemSectionRenderer ('All' mixed results)
+        # and musicShelfRenderer (filtered results), preserving relevance order.
+        for item in _walk(data, "musicResponsiveListItemRenderer"):
+            parsed = self._parse_list_item(item)
+            if not parsed or not _matches_category(parsed["kind"]):
+                continue
+            key = (parsed["kind"], parsed["videoId"] or parsed["browseId"])
+            if key not in seen:
+                seen.add(key)
+                results.append(parsed)
 
         return results[:40]
 
