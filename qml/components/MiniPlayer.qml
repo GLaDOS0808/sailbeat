@@ -4,28 +4,35 @@ import Sailfish.Silica 1.0
 Item {
     id: root
     property bool barVisible: app.currentTrack !== null
-    height: barVisible ? Theme.itemSizeMedium + Theme.paddingSmall : 0
+    height: barVisible ? Theme.itemSizeMedium : 0
 
-    // Floating Toast Banner anchored right above MiniPlayer (rotates cleanly with Page!)
-    Rectangle {
-        visible: app.errorBanner !== ""
+    // Sailfish-native translucent notice banner (no hard borders)
+    Item {
+        id: noticeBar
         z: 100
-        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.left: parent.left
+        anchors.right: parent.right
         anchors.bottom: root.barVisible ? root.top : root.bottom
-        anchors.bottomMargin: Theme.paddingLarge
-        width: Math.min(root.width - 2 * Theme.horizontalPageMargin, toastLabel.implicitWidth + 2 * Theme.paddingLarge)
-        height: toastLabel.implicitHeight + 2 * Theme.paddingMedium
-        radius: Theme.paddingSmall
-        color: Theme.rgba(Theme.highlightDimmerColor, 0.94)
-        border.color: Theme.rgba(Theme.highlightColor, 0.5)
-        border.width: 1
+        height: noticeLabel.implicitHeight + 2 * Theme.paddingMedium
+        opacity: app.errorBanner !== "" ? 1.0 : 0.0
+        visible: opacity > 0.0
+
+        Behavior on opacity { FadeAnimation {} }
+
+        PanelBackground {
+            anchors.fill: parent
+            position: Dock.Bottom
+        }
 
         Label {
-            id: toastLabel
-            anchors.centerIn: parent
-            width: Math.min(implicitWidth, root.width - 4 * Theme.horizontalPageMargin)
+            id: noticeLabel
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.leftMargin: Theme.horizontalPageMargin
+            anchors.rightMargin: Theme.horizontalPageMargin
+            anchors.verticalCenter: parent.verticalCenter
             text: app.errorBanner
-            color: Theme.primaryColor
+            color: Theme.highlightColor
             font.pixelSize: Theme.fontSizeSmall
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
@@ -36,85 +43,98 @@ Item {
         anchors.fill: parent
         visible: root.barVisible
 
-        Rectangle {
+        PanelBackground {
             anchors.fill: parent
-            color: Theme.rgba(Theme.highlightDimmerColor, 0.94)
+            position: Dock.Bottom
         }
 
-    // Subtle top progress bar
-    Rectangle {
-        anchors.top: parent.top
-        anchors.left: parent.left
-        width: app.trackDurationMs > 0 ? parent.width * Math.min(1.0, player.position / app.trackDurationMs) : 0
-        height: 3
-        color: Theme.highlightColor
-    }
+        // Subtle progress hairline along top edge
+        Rectangle {
+            anchors.top: parent.top
+            anchors.left: parent.left
+            width: app.trackDurationMs > 0 ? parent.width * Math.min(1.0, player.position / app.trackDurationMs) : 0
+            height: Math.max(2, Theme.dp(2))
+            color: Theme.highlightColor
+        }
 
-    MouseArea {
-        anchors.fill: parent
-        onClicked: app.openNowPlaying()
-    }
+        BackgroundItem {
+            id: tapArea
+            anchors.left: parent.left
+            anchors.right: controlsRow.left
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            onClicked: app.openNowPlaying()
 
-    Row {
-        anchors.fill: parent
-        anchors.leftMargin: Theme.horizontalPageMargin
-        anchors.rightMargin: Theme.paddingMedium
-        spacing: Theme.paddingMedium
-
-        Item {
-            width: Theme.itemSizeSmall
-            height: Theme.itemSizeSmall
-            anchors.verticalCenter: parent.verticalCenter
-
-            Rectangle {
+            Row {
                 anchors.fill: parent
-                radius: 4
-                color: Theme.rgba(Theme.highlightBackgroundColor, 0.25)
-            }
+                anchors.leftMargin: Theme.horizontalPageMargin
+                anchors.rightMargin: Theme.paddingSmall
+                spacing: Theme.paddingMedium
 
-            Image {
-                anchors.fill: parent
-                source: app.currentTrack ? (app.currentTrack.thumb || "") : ""
-                fillMode: Image.PreserveAspectCrop
-                asynchronous: true
+                Item {
+                    width: Theme.itemSizeSmall - Theme.paddingSmall
+                    height: width
+                    anchors.verticalCenter: parent.verticalCenter
+
+                    Rectangle {
+                        anchors.fill: parent
+                        color: Theme.rgba(Theme.highlightBackgroundColor, Theme.highlightBackgroundOpacity)
+                        visible: thumbImg.status !== Image.Ready
+                    }
+
+                    Image {
+                        id: thumbImg
+                        anchors.fill: parent
+                        source: app.currentTrack ? (app.currentTrack.thumb || "") : ""
+                        fillMode: Image.PreserveAspectCrop
+                        asynchronous: true
+                    }
+                }
+
+                Column {
+                    width: parent.width - (Theme.itemSizeSmall - Theme.paddingSmall) - Theme.paddingMedium
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 2
+
+                    Label {
+                        width: parent.width
+                        text: app.currentTrack ? app.currentTrack.title : ""
+                        font.pixelSize: Theme.fontSizeSmall
+                        color: tapArea.highlighted ? Theme.highlightColor : Theme.primaryColor
+                        truncationMode: TruncationMode.Fade
+                    }
+
+                    Label {
+                        width: parent.width
+                        text: app.loadingTrack ? "Loading stream..." : (app.currentTrack ? app.currentTrack.artist : "")
+                        font.pixelSize: Theme.fontSizeExtraSmall
+                        color: tapArea.highlighted ? Theme.secondaryHighlightColor : Theme.secondaryColor
+                        truncationMode: TruncationMode.Fade
+                    }
+                }
             }
         }
 
-        Column {
-            width: parent.width - Theme.itemSizeSmall - playBtn.width - nextBtn.width - 3 * Theme.paddingMedium
+        Row {
+            id: controlsRow
+            anchors.right: parent.right
+            anchors.rightMargin: Theme.paddingSmall
             anchors.verticalCenter: parent.verticalCenter
-            spacing: 2
+            spacing: 0
 
-            Label {
-                width: parent.width
-                text: app.currentTrack ? app.currentTrack.title : ""
-                font.pixelSize: Theme.fontSizeSmall
-                color: Theme.primaryColor
-                truncationMode: TruncationMode.Fade
+            IconButton {
+                id: playBtn
+                anchors.verticalCenter: parent.verticalCenter
+                icon.source: app.isPlaying ? "image://theme/icon-m-pause" : "image://theme/icon-m-play"
+                onClicked: app.togglePlayPause()
             }
 
-            Label {
-                width: parent.width
-                text: app.loadingTrack ? "Loading stream..." : (app.currentTrack ? app.currentTrack.artist : "")
-                font.pixelSize: Theme.fontSizeExtraSmall
-                color: Theme.secondaryColor
-                truncationMode: TruncationMode.Fade
+            IconButton {
+                id: nextBtn
+                anchors.verticalCenter: parent.verticalCenter
+                icon.source: "image://theme/icon-m-next"
+                onClicked: app.playNext()
             }
         }
-
-        IconButton {
-            id: playBtn
-            anchors.verticalCenter: parent.verticalCenter
-            icon.source: app.isPlaying ? "image://theme/icon-m-pause" : "image://theme/icon-m-play"
-            onClicked: app.togglePlayPause()
-        }
-
-        IconButton {
-            id: nextBtn
-            anchors.verticalCenter: parent.verticalCenter
-            icon.source: "image://theme/icon-m-next"
-            onClicked: app.playNext()
-        }
-    }
     }
 }

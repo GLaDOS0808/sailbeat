@@ -17,6 +17,10 @@ Page {
 
     Component.onCompleted: refreshStats()
 
+    RemorsePopup {
+        id: cacheRemorse
+    }
+
     SilicaFlickable {
         anchors.top: parent.top
         anchors.left: parent.left
@@ -76,7 +80,7 @@ Page {
 
             TextSwitch {
                 text: "Auto-download favorites offline"
-                description: "Saves favorited songs locally as .m4a for instant offline playback"
+                description: "Saves favorited songs locally for instant offline playback"
                 checked: app.appSettings.auto_offline_favorites
                 onCheckedChanged: {
                     py.call("bridge.update_setting", ["auto_offline_favorites", checked ? "1" : "0"], function(s) {
@@ -98,12 +102,12 @@ Page {
             Button {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: "Clear stream cache"
-                onClicked: {
+                onClicked: cacheRemorse.execute("Clearing stream cache", function() {
                     py.call("bridge.clear_cache", [], function(stats) {
                         app.cacheStats = stats
                         app.showToast("Stream cache cleared")
                     })
-                }
+                })
             }
 
             SectionHeader {
@@ -112,7 +116,7 @@ Page {
 
             DetailItem {
                 label: "Application"
-                value: "SailBeat v1.0.9"
+                value: "SailBeat v1.1.0"
             }
 
             Label {

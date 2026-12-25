@@ -15,6 +15,14 @@ Page {
     property bool suppressSuggestions: false
     property bool hasSearched: false
 
+    readonly property var filterOptions: [
+        { "id": "all", "label": "All" },
+        { "id": "songs", "label": "Songs" },
+        { "id": "albums", "label": "Albums" },
+        { "id": "artists", "label": "Artists" },
+        { "id": "playlists", "label": "Playlists" }
+    ]
+
     function runSearch(q) {
         var query = (q !== undefined ? q : searchField.text).trim()
         if (!query) return
@@ -43,6 +51,13 @@ Page {
         }
     }
 
+    onStatusChanged: {
+        // Only focus when SearchPage is genuinely active (safe when attached to MainPage!)
+        if (status === PageStatus.Active && !hasSearched && searchField.text === "") {
+            searchField.forceActiveFocus()
+        }
+    }
+
     Timer {
         id: sugTimer
         interval: 280
@@ -60,15 +75,12 @@ Page {
         }
     }
 
-    Component.onCompleted: searchField.forceActiveFocus()
-
-    // Fixed Search Header + Filter Pills
+    // Native Silica Header + SearchField + ComboBox Filter
     Column {
         id: topBar
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
-        spacing: Theme.paddingSmall
 
         PageHeader {
             title: "Search"
@@ -77,7 +89,7 @@ Page {
         SearchField {
             id: searchField
             width: parent.width
-            placeholderText: "Songs, albums, artists, playlists..."
+            placeholderText: "Songs, albums, artists, playlists"
             EnterKey.iconSource: "image://theme/icon-m-search"
             EnterKey.onClicked: page.runSearch(text)
             onTextChanged: {
@@ -92,57 +104,23 @@ Page {
             }
         }
 
-        // Filter Pills
-        SilicaFlickable {
+        ComboBox {
+            id: categoryCombo
             width: parent.width
-            height: filterRow.height + Theme.paddingSmall
-            contentWidth: filterRow.width + 2 * Theme.horizontalPageMargin
-            clip: true
-
-            Row {
-                id: filterRow
-                x: Theme.horizontalPageMargin
-                spacing: Theme.paddingSmall
-
+            label: "Category"
+            menu: ContextMenu {
                 Repeater {
-                    model: [
-                        { "id": "all", "label": "All" },
-                        { "id": "songs", "label": "Songs" },
-                        { "id": "albums", "label": "Albums" },
-                        { "id": "artists", "label": "Artists" },
-                        { "id": "playlists", "label": "Playlists" }
-                    ]
-                    delegate: BackgroundItem {
-                        width: pillLabel.implicitWidth + 2 * Theme.paddingLarge
-                        height: Theme.itemSizeExtraSmall
+                    model: page.filterOptions
+                    delegate: MenuItem {
+                        text: modelData.label
                         onClicked: page.setFilter(modelData.id)
-
-                        Rectangle {
-                            anchors.fill: parent
-                            radius: height / 2
-                            color: page.currentFilter === modelData.id
-                                ? Theme.rgba(Theme.highlightBackgroundColor, 0.55)
-                                : Theme.rgba(Theme.highlightBackgroundColor, 0.14)
-                            border.color: page.currentFilter === modelData.id
-                                ? Theme.highlightColor
-                                : Theme.rgba(Theme.primaryColor, 0.2)
-                            border.width: 1
-                        }
-
-                        Label {
-                            id: pillLabel
-                            anchors.centerIn: parent
-                            text: modelData.label
-                            font.pixelSize: Theme.fontSizeSmall
-                            color: page.currentFilter === modelData.id ? Theme.primaryColor : Theme.secondaryColor
-                        }
                     }
                 }
             }
         }
     }
 
-    // Results ListView (direct TrackItem delegate — no Loader height bugs!)
+    // Results ListView
     SilicaListView {
         id: resultsView
         anchors.top: topBar.bottom
@@ -160,22 +138,16 @@ Page {
             onOpenDetailClicked: app.openBrowseDetail(modelData)
         }
 
-        BusyIndicator {
-            anchors.centerIn: parent
-            size: BusyIndicatorSize.Large
-            running: page.searching
-        }
-
         ViewPlaceholder {
             enabled: !page.searching && page.results.length === 0
             text: page.hasSearched ? "No results found" : "Search YouTube Music"
-            hintText: page.hasSearched ? "Try a different query or filter" : "Type above and press search"
+            hintText: page.hasSearched ? "Try a different query or category" : "Type above to find songs, albums, or artists"
         }
 
         VerticalScrollDecorator {}
     }
 
-    // Live Suggestions ListView (shown while typing)
+    // Live Suggestions ListView
     SilicaListView {
         id: suggestionsView
         anchors.top: topBar.bottom
@@ -187,6 +159,7 @@ Page {
         model: page.suggestions
 
         delegate: BackgroundItem {
+            id: sugItem
             width: suggestionsView.width
             height: Theme.itemSizeSmall
             onClicked: page.runSearch(modelData)
@@ -200,20 +173,24 @@ Page {
                 Icon {
                     anchors.verticalCenter: parent.verticalCenter
                     source: "image://theme/icon-s-search"
-                    color: Theme.secondaryColor
+                    color: sugItem.highlighted ? Theme.highlightColor : Theme.secondaryColor
                 }
 
                 Label {
                     anchors.verticalCenter: parent.verticalCenter
                     width: parent.width - Theme.iconSizeSmall - Theme.paddingMedium
                     text: modelData
-                    color: Theme.primaryColor
+                    color: sugItem.highlighted ? Theme.highlightColor : Theme.primaryColor
                     truncationMode: TruncationMode.Fade
                 }
             }
         }
 
         VerticalScrollDecorator {}
+    }
+
+    PageBusyIndicator {
+        running: page.searching
     }
 
     MiniPlayer {

@@ -24,6 +24,13 @@ Page {
         }
     }
 
+    onStatusChanged: {
+        // Attach Up Next Queue to the right — swipe left from Now Playing just like Jolla Media!
+        if (status === PageStatus.Active && pageStack.nextPage(page) === null) {
+            pageStack.pushAttached(Qt.resolvedUrl("QueuePage.qml"))
+        }
+    }
+
     Component.onCompleted: {
         seekSlider.value = player.position
     }
@@ -44,6 +51,11 @@ Page {
             loadingLyrics = false
             lyricsText = "Could not fetch lyrics."
         })
+    }
+
+    function toggleLyrics() {
+        page.showLyrics = !page.showLyrics
+        if (page.showLyrics) page.loadLyricsIfNeeded()
     }
 
     Connections {
@@ -70,13 +82,21 @@ Page {
         }
     }
 
-    // Ambient dimmed artwork backdrop
+    // Subtle faded artwork ambience backdrop
     Image {
+        id: npBackdrop
         anchors.fill: parent
         source: app.currentTrack ? (app.currentTrack.thumb || "") : ""
         fillMode: Image.PreserveAspectCrop
-        opacity: 0.18
+        opacity: 0.16
         asynchronous: true
+    }
+
+    OpacityRampEffect {
+        sourceItem: npBackdrop
+        direction: OpacityRamp.TopToBottom
+        slope: 1.4
+        offset: 0.35
     }
 
     SilicaFlickable {
@@ -84,9 +104,11 @@ Page {
         contentHeight: Math.max(parent.height, contentItemCol.height + Theme.paddingLarge)
 
         PullDownMenu {
+            visible: app.currentTrack !== null
+
             MenuItem {
-                text: "Start radio from this track"
-                enabled: app.currentTrack !== null
+                visible: app.currentTrack !== null
+                text: "Start radio"
                 onClicked: app.startRadioFor(app.currentTrack)
             }
             MenuItem {
@@ -105,8 +127,8 @@ Page {
                 })
             }
             MenuItem {
-                text: "Up Next Queue (" + app.queue.length + ")"
-                onClicked: pageStack.push(Qt.resolvedUrl("QueuePage.qml"))
+                text: page.showLyrics ? "Show artwork" : "Show lyrics"
+                onClicked: page.toggleLyrics()
             }
         }
 
@@ -127,25 +149,26 @@ Page {
                 columns: page.isLandscape ? 2 : 1
                 spacing: Theme.paddingLarge
 
-                // Left / Top: Album Art OR Lyrics Panel
+                // Left / Top: Album Art OR Lyrics Panel (tap artwork to toggle lyrics)
                 Item {
                     width: page.isLandscape ? (parent.width * 0.45) : parent.width
-                    height: page.isLandscape ? Math.min(page.height - Theme.itemSizeLarge * 1.8, width) : Math.min(width * 0.86, page.height * 0.46)
+                    height: page.isLandscape ? Math.min(page.height - Theme.itemSizeLarge * 1.8, width) : Math.min(width * 0.84, page.height * 0.44)
 
-                    // Album Artwork
-                    Item {
+                    BackgroundItem {
                         anchors.centerIn: parent
                         width: Math.min(parent.width, parent.height)
                         height: width
                         visible: !page.showLyrics
+                        onClicked: page.toggleLyrics()
 
                         Rectangle {
                             anchors.fill: parent
-                            radius: 12
-                            color: Theme.rgba(Theme.highlightBackgroundColor, 0.22)
+                            color: Theme.rgba(Theme.highlightBackgroundColor, Theme.highlightBackgroundOpacity)
+                            visible: artImg.status !== Image.Ready
                         }
 
                         Image {
+                            id: artImg
                             anchors.fill: parent
                             source: app.currentTrack ? (app.currentTrack.thumb || "") : ""
                             fillMode: Image.PreserveAspectCrop
@@ -162,8 +185,7 @@ Page {
 
                         Rectangle {
                             anchors.fill: parent
-                            radius: 10
-                            color: Theme.rgba(Theme.highlightDimmerColor, 0.55)
+                            color: Theme.rgba(Theme.highlightDimmerColor, 0.48)
                         }
 
                         Column {
@@ -204,48 +226,63 @@ Page {
                 // Right / Bottom: Track Info, Scrubber, Transport & Actions
                 Column {
                     width: page.isLandscape ? (parent.width * 0.55 - Theme.paddingLarge) : parent.width
-                    spacing: Theme.paddingMedium
+                    spacing: Theme.paddingSmall
 
                     Column {
                         width: parent.width
-                        spacing: 4
+                        spacing: 0
 
                         Label {
                             width: parent.width
                             text: app.currentTrack ? app.currentTrack.title : "Nothing playing"
                             font.pixelSize: Theme.fontSizeExtraLarge
-                            color: Theme.primaryColor
+                            color: Theme.highlightColor
                             wrapMode: Text.Wrap
                             maximumLineCount: 2
                             elide: Text.ElideRight
                             horizontalAlignment: page.isLandscape ? Text.AlignLeft : Text.AlignHCenter
                         }
 
+                        // Jolla guideline: interactive item uses primaryColor -> highlightColor on press, height >= itemSizeSmall
                         BackgroundItem {
                             id: artistLink
                             width: parent.width
-                            height: Math.max(Theme.fontSizeMedium + Theme.paddingSmall, artistLbl.implicitHeight + Theme.paddingSmall)
+                            height: Theme.itemSizeSmall
                             enabled: !!(app.currentTrack && (app.currentTrack.artistId || app.hasValidArtist(app.currentTrack.artist)))
                             visible: app.currentTrack && (app.currentTrack.artist || "") !== ""
                             onClicked: app.openArtist(app.currentTrack.artistId || "", app.currentTrack.artist || "", "")
 
-                            Label {
-                                id: artistLbl
+                            Row {
                                 anchors.verticalCenter: parent.verticalCenter
-                                width: parent.width
-                                text: app.currentTrack ? (app.currentTrack.artist + (artistLink.enabled ? " ›" : "")) : ""
-                                font.pixelSize: Theme.fontSizeMedium
-                                color: artistLink.highlighted ? Theme.primaryColor : Theme.highlightColor
-                                maximumLineCount: 1
-                                elide: Text.ElideRight
-                                horizontalAlignment: page.isLandscape ? Text.AlignLeft : Text.AlignHCenter
+                                anchors.left: page.isLandscape ? parent.left : undefined
+                                anchors.horizontalCenter: page.isLandscape ? undefined : parent.horizontalCenter
+                                spacing: Theme.paddingSmall
+
+                                Label {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: Math.min(implicitWidth, artistLink.width - (artistLink.enabled ? Theme.iconSizeSmall + Theme.paddingSmall : 0))
+                                    text: app.currentTrack ? app.currentTrack.artist : ""
+                                    font.pixelSize: Theme.fontSizeMedium
+                                    color: artistLink.highlighted ? Theme.highlightColor : Theme.primaryColor
+                                    maximumLineCount: 1
+                                    elide: Text.ElideRight
+                                }
+
+                                Icon {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    visible: artistLink.enabled
+                                    width: Theme.iconSizeExtraSmall
+                                    height: Theme.iconSizeExtraSmall
+                                    source: "image://theme/icon-s-right"
+                                    color: artistLink.highlighted ? Theme.highlightColor : Theme.secondaryColor
+                                }
                             }
                         }
 
                         BackgroundItem {
                             id: albumLink
                             width: parent.width
-                            height: Math.max(Theme.fontSizeSmall + Theme.paddingSmall / 2, albumLbl.implicitHeight + Theme.paddingSmall / 2)
+                            height: Theme.itemSizeSmall * 0.85
                             enabled: !!(app.currentTrack && app.currentTrack.albumId)
                             visible: !!(app.currentTrack && app.currentTrack.album)
                             onClicked: app.openBrowseDetail({
@@ -256,7 +293,6 @@ Page {
                             })
 
                             Label {
-                                id: albumLbl
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: parent.width
                                 text: (app.currentTrack && app.currentTrack.album) ? app.currentTrack.album : ""
@@ -362,10 +398,10 @@ Page {
                         }
                     }
 
-                    // Action Row: Favorite (Offline), Lyrics, Queue
+                    // Pure Silica Icon Action Row (Favorite, Lyrics, Attached Up Next Queue)
                     Row {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        spacing: Theme.paddingLarge
+                        spacing: Theme.paddingLarge * 2
 
                         IconButton {
                             icon.source: (app.currentTrack && app.isFavorite(app.currentTrack.videoId))
@@ -377,45 +413,57 @@ Page {
                             onClicked: app.toggleFavorite(app.currentTrack)
                         }
 
-                        Button {
-                            preferredWidth: Theme.buttonWidthSmall
-                            text: page.showLyrics ? "Artwork" : "Lyrics"
-                            onClicked: {
-                                page.showLyrics = !page.showLyrics
-                                if (page.showLyrics) page.loadLyricsIfNeeded()
-                            }
+                        IconButton {
+                            icon.source: "image://theme/icon-m-document"
+                            highlighted: page.showLyrics
+                            icon.color: page.showLyrics ? Theme.highlightColor : Theme.primaryColor
+                            onClicked: page.toggleLyrics()
                         }
 
-                        Button {
-                            preferredWidth: Theme.buttonWidthSmall
-                            text: "Queue (" + app.queue.length + ")"
-                            onClicked: pageStack.push(Qt.resolvedUrl("QueuePage.qml"))
+                        IconButton {
+                            icon.source: "image://theme/icon-m-media-playlists"
+                            onClicked: {
+                                if (pageStack.nextPage(page) && pageStack.nextPage(page).objectName === "QueuePage") {
+                                    pageStack.navigateForward()
+                                } else {
+                                    pageStack.push(Qt.resolvedUrl("QueuePage.qml"))
+                                }
+                            }
                         }
                     }
                 }
             }
         }
+
+        VerticalScrollDecorator {}
     }
 
-    Rectangle {
-        visible: app.errorBanner !== ""
+    // Sailfish-native translucent notice banner
+    Item {
         z: 100
-        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.left: parent.left
+        anchors.right: parent.right
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: Theme.paddingLarge
-        width: Math.min(parent.width - 2 * Theme.horizontalPageMargin, npToastLabel.implicitWidth + 2 * Theme.paddingLarge)
         height: npToastLabel.implicitHeight + 2 * Theme.paddingMedium
-        radius: Theme.paddingSmall
-        color: Theme.rgba(Theme.highlightDimmerColor, 0.94)
-        border.color: Theme.rgba(Theme.highlightColor, 0.5)
-        border.width: 1
+        opacity: app.errorBanner !== "" ? 1.0 : 0.0
+        visible: opacity > 0.0
+
+        Behavior on opacity { FadeAnimation {} }
+
+        PanelBackground {
+            anchors.fill: parent
+            position: Dock.Bottom
+        }
 
         Label {
             id: npToastLabel
-            anchors.centerIn: parent
-            width: Math.min(implicitWidth, page.width - 4 * Theme.horizontalPageMargin)
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.leftMargin: Theme.horizontalPageMargin
+            anchors.rightMargin: Theme.horizontalPageMargin
+            anchors.verticalCenter: parent.verticalCenter
             text: app.errorBanner
-            color: Theme.primaryColor
+            color: Theme.highlightColor
             font.pixelSize: Theme.fontSizeSmall
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap

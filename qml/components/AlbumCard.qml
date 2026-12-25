@@ -45,7 +45,7 @@ BackgroundItem {
             width: parent.width
             text: cardData.title || ""
             font.pixelSize: Theme.fontSizeSmall
-            color: Theme.primaryColor
+            color: card.highlighted ? Theme.highlightColor : Theme.primaryColor
             maximumLineCount: 1
             truncationMode: TruncationMode.Fade
         }
@@ -54,7 +54,7 @@ BackgroundItem {
             width: parent.width
             text: cardData.subtitle || cardData.artist || ""
             font.pixelSize: Theme.fontSizeExtraSmall
-            color: Theme.secondaryColor
+            color: card.highlighted ? Theme.secondaryHighlightColor : Theme.secondaryColor
             maximumLineCount: 1
             truncationMode: TruncationMode.Fade
         }

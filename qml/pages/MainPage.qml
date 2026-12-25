@@ -33,6 +33,13 @@ Page {
         })
     }
 
+    onStatusChanged: {
+        // Attach SearchPage to the right so users can swipe left from Home to search
+        if (status === PageStatus.Active && pageStack.nextPage(page) === null) {
+            pageStack.pushAttached(Qt.resolvedUrl("SearchPage.qml"))
+        }
+    }
+
     Connections {
         target: app
         onBackendReadyChanged: {
@@ -65,89 +72,110 @@ Page {
                 onClicked: pageStack.push(Qt.resolvedUrl("SettingsPage.qml"))
             }
             MenuItem {
-                text: "Library & Favorites"
-                onClicked: pageStack.push(Qt.resolvedUrl("LibraryPage.qml"))
-            }
-            MenuItem {
-                text: "Refresh Home"
+                text: "Refresh"
                 onClicked: page.loadHome()
             }
             MenuItem {
-                text: "Search YouTube Music"
-                onClicked: pageStack.push(Qt.resolvedUrl("SearchPage.qml"))
+                text: "Library"
+                onClicked: pageStack.push(Qt.resolvedUrl("LibraryPage.qml"))
+            }
+            MenuItem {
+                text: "Search"
+                onClicked: {
+                    if (pageStack.nextPage(page) && pageStack.nextPage(page).objectName === "SearchPage") {
+                        pageStack.navigateForward()
+                    } else {
+                        pageStack.push(Qt.resolvedUrl("SearchPage.qml"))
+                    }
+                }
             }
         }
 
         Column {
             id: mainCol
             width: parent.width
-            spacing: Theme.paddingMedium
+            spacing: Theme.paddingSmall
 
             PageHeader {
                 title: "SailBeat"
                 description: "YouTube Music"
             }
 
-            // Quick Search Entry Button
+            // Native Silica Navigation Rows (primaryColor at rest -> highlightColor on press)
             BackgroundItem {
-                width: parent.width - 2 * Theme.horizontalPageMargin
+                id: favRow
+                width: parent.width
                 height: Theme.itemSizeSmall
-                anchors.horizontalCenter: parent.horizontalCenter
-                onClicked: pageStack.push(Qt.resolvedUrl("SearchPage.qml"))
-
-                Rectangle {
-                    anchors.fill: parent
-                    radius: Theme.paddingSmall
-                    color: Theme.rgba(Theme.highlightBackgroundColor, 0.14)
-                    border.color: Theme.rgba(Theme.highlightColor, 0.28)
-                    border.width: 1
-                }
+                onClicked: pageStack.push(Qt.resolvedUrl("LibraryPage.qml"), { "initialTab": 0 })
 
                 Row {
                     anchors.fill: parent
-                    anchors.leftMargin: Theme.paddingMedium
-                    anchors.rightMargin: Theme.paddingMedium
+                    anchors.leftMargin: Theme.horizontalPageMargin
+                    anchors.rightMargin: Theme.horizontalPageMargin
                     spacing: Theme.paddingMedium
 
                     Icon {
                         anchors.verticalCenter: parent.verticalCenter
-                        source: "image://theme/icon-m-search"
-                        color: Theme.highlightColor
+                        source: "image://theme/icon-m-favorite"
+                        color: favRow.highlighted ? Theme.highlightColor : Theme.primaryColor
                     }
 
                     Label {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: "Search songs, albums, artists, playlists..."
-                        color: Theme.secondaryColor
+                        width: parent.width - Theme.iconSizeMedium - favCountLbl.implicitWidth - 2 * Theme.paddingMedium
+                        text: "Favorites"
+                        color: favRow.highlighted ? Theme.highlightColor : Theme.primaryColor
+                        truncationMode: TruncationMode.Fade
+                    }
+
+                    Label {
+                        id: favCountLbl
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: page.favCount > 0 ? ("" + page.favCount) : ""
                         font.pixelSize: Theme.fontSizeSmall
+                        color: favRow.highlighted ? Theme.secondaryHighlightColor : Theme.secondaryColor
                     }
                 }
             }
 
-            // Quick Navigation Row (Favorites / History / Queue)
-            Row {
-                width: parent.width - 2 * Theme.horizontalPageMargin
-                anchors.horizontalCenter: parent.horizontalCenter
-                spacing: Theme.paddingMedium
+            BackgroundItem {
+                id: queueRow
+                width: parent.width
+                height: Theme.itemSizeSmall
+                visible: app.queue.length > 0
+                onClicked: pageStack.push(Qt.resolvedUrl("QueuePage.qml"))
 
-                Button {
-                    width: (parent.width - 2 * Theme.paddingMedium) / 3
-                    text: page.favCount > 0 ? ("Favorites (" + page.favCount + ")") : "Favorites"
-                    onClicked: pageStack.push(Qt.resolvedUrl("LibraryPage.qml"), { "initialTab": 0 })
-                }
-                Button {
-                    width: (parent.width - 2 * Theme.paddingMedium) / 3
-                    text: "Recent"
-                    onClicked: pageStack.push(Qt.resolvedUrl("LibraryPage.qml"), { "initialTab": 1 })
-                }
-                Button {
-                    width: (parent.width - 2 * Theme.paddingMedium) / 3
-                    text: app.queue.length > 0 ? ("Queue (" + app.queue.length + ")") : "Queue"
-                    onClicked: pageStack.push(Qt.resolvedUrl("QueuePage.qml"))
+                Row {
+                    anchors.fill: parent
+                    anchors.leftMargin: Theme.horizontalPageMargin
+                    anchors.rightMargin: Theme.horizontalPageMargin
+                    spacing: Theme.paddingMedium
+
+                    Icon {
+                        anchors.verticalCenter: parent.verticalCenter
+                        source: "image://theme/icon-m-media-playlists"
+                        color: queueRow.highlighted ? Theme.highlightColor : Theme.primaryColor
+                    }
+
+                    Label {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width - Theme.iconSizeMedium - queueCountLbl.implicitWidth - 2 * Theme.paddingMedium
+                        text: "Up Next"
+                        color: queueRow.highlighted ? Theme.highlightColor : Theme.primaryColor
+                        truncationMode: TruncationMode.Fade
+                    }
+
+                    Label {
+                        id: queueCountLbl
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "" + app.queue.length
+                        font.pixelSize: Theme.fontSizeSmall
+                        color: queueRow.highlighted ? Theme.secondaryHighlightColor : Theme.secondaryColor
+                    }
                 }
             }
 
-            // Recently Played horizontal shelf (if any)
+            // Recently Played horizontal shelf
             Column {
                 width: parent.width
                 visible: page.recentTracks.length > 0
@@ -169,19 +197,8 @@ Page {
                     delegate: AlbumCard {
                         cardData: modelData
                     }
-                }
-            }
 
-            // Busy Indicator while Home loads
-            Item {
-                width: parent.width
-                height: Theme.itemSizeExtraLarge
-                visible: page.loadingHome && page.shelves.length === 0
-
-                BusyIndicator {
-                    anchors.centerIn: parent
-                    size: BusyIndicatorSize.Large
-                    running: page.loadingHome
+                    HorizontalScrollDecorator {}
                 }
             }
 
@@ -208,12 +225,18 @@ Page {
                         delegate: AlbumCard {
                             cardData: modelData
                         }
+
+                        HorizontalScrollDecorator {}
                     }
                 }
             }
         }
 
         VerticalScrollDecorator {}
+    }
+
+    PageBusyIndicator {
+        running: page.loadingHome && page.shelves.length === 0
     }
 
     MiniPlayer {

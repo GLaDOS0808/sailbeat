@@ -7,6 +7,10 @@ Page {
     objectName: "QueuePage"
     allowedOrientations: Orientation.All
 
+    RemorsePopup {
+        id: clearRemorse
+    }
+
     SilicaListView {
         id: listView
         anchors.top: parent.top
@@ -16,15 +20,20 @@ Page {
         clip: true
         model: app.queue
 
+        // Jolla guideline: hide unavailable pulley items and hide the entire pulley when empty
         PullDownMenu {
+            visible: app.currentTrack !== null || app.queue.length > 1
+
             MenuItem {
                 text: "Clear up next"
-                enabled: app.queue.length > 1
-                onClicked: app.clearQueue()
+                visible: app.queue.length > 1
+                onClicked: clearRemorse.execute("Clearing up next", function() {
+                    app.clearQueue()
+                })
             }
             MenuItem {
-                text: "Extend with Radio"
-                enabled: app.currentTrack !== null
+                text: "Extend with radio"
+                visible: app.currentTrack !== null
                 onClicked: {
                     app._populateRadio(app.currentTrack.videoId)
                     app.showToast("Loading radio recommendations...")
@@ -88,11 +97,12 @@ Page {
 
                     Rectangle {
                         anchors.fill: parent
-                        radius: 6
-                        color: Theme.rgba(Theme.highlightBackgroundColor, 0.2)
+                        color: Theme.rgba(Theme.highlightBackgroundColor, Theme.highlightBackgroundOpacity)
+                        visible: qThumb.status !== Image.Ready
                     }
 
                     Image {
+                        id: qThumb
                         anchors.fill: parent
                         source: modelData.thumb || ""
                         fillMode: Image.PreserveAspectCrop
@@ -109,7 +119,7 @@ Page {
                         width: parent.width
                         text: modelData.title || ""
                         font.pixelSize: Theme.fontSizeMedium
-                        color: qItem.isNow ? Theme.highlightColor : Theme.primaryColor
+                        color: qItem.highlighted ? Theme.highlightColor : Theme.primaryColor
                         truncationMode: TruncationMode.Fade
                     }
 
@@ -117,7 +127,7 @@ Page {
                         width: parent.width
                         text: modelData.artist || ""
                         font.pixelSize: Theme.fontSizeExtraSmall
-                        color: Theme.secondaryColor
+                        color: qItem.highlighted ? Theme.secondaryHighlightColor : Theme.secondaryColor
                         truncationMode: TruncationMode.Fade
                     }
                 }
@@ -127,7 +137,7 @@ Page {
                     anchors.verticalCenter: parent.verticalCenter
                     text: modelData.duration || ""
                     font.pixelSize: Theme.fontSizeExtraSmall
-                    color: Theme.secondaryColor
+                    color: qItem.highlighted ? Theme.secondaryHighlightColor : Theme.secondaryColor
                 }
             }
         }

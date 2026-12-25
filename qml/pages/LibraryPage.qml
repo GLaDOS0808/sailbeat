@@ -11,6 +11,7 @@ Page {
     property int activeTab: initialTab
     property var favorites: []
     property var history: []
+    readonly property var currentList: page.activeTab === 0 ? page.favorites : page.history
 
     function refresh() {
         py.call("bridge.get_library", [], function(lib) {
@@ -34,12 +35,15 @@ Page {
         anchors.right: parent.right
         anchors.bottom: miniPlayer.top
         clip: true
-        model: page.activeTab === 0 ? page.favorites : page.history
+        model: page.currentList
 
+        // Jolla guideline: hide PullDownMenu completely when it has no available actions
         PullDownMenu {
+            visible: page.currentList.length > 0
+
             MenuItem {
                 text: "Shuffle favorites"
-                visible: page.activeTab === 0 && page.favorites.length > 0
+                visible: page.activeTab === 0 && page.favorites.length > 1
                 onClicked: {
                     var list = page.favorites.slice()
                     for (var i = list.length - 1; i > 0; i--) {
@@ -53,60 +57,49 @@ Page {
             }
             MenuItem {
                 text: "Play all"
-                visible: (page.activeTab === 0 ? page.favorites : page.history).length > 0
-                onClicked: {
-                    var src = page.activeTab === 0 ? page.favorites : page.history
-                    app.playTrack(src[0], src, false)
-                }
+                visible: page.currentList.length > 0
+                onClicked: app.playTrack(page.currentList[0], page.currentList, false)
             }
         }
 
         header: Column {
             width: listView.width
-            spacing: Theme.paddingMedium
+            spacing: 0
 
             PageHeader {
                 title: "Library"
                 description: app.cacheStats.offlineCount + " offline (" + app.cacheStats.offlineMB + " MB)"
             }
 
-            Row {
-                width: parent.width - 2 * Theme.horizontalPageMargin
-                anchors.horizontalCenter: parent.horizontalCenter
-                spacing: Theme.paddingMedium
-
-                Button {
-                    width: (parent.width - Theme.paddingMedium) / 2
-                    text: "Favorites (" + page.favorites.length + ")"
-                    highlighted: page.activeTab === 0
-                    onClicked: page.activeTab = 0
-                }
-                Button {
-                    width: (parent.width - Theme.paddingMedium) / 2
-                    text: "Recent (" + page.history.length + ")"
-                    highlighted: page.activeTab === 1
-                    onClicked: page.activeTab = 1
+            ComboBox {
+                width: parent.width
+                label: "Show"
+                currentIndex: page.activeTab
+                menu: ContextMenu {
+                    MenuItem {
+                        text: "Favorites (" + page.favorites.length + ")"
+                        onClicked: page.activeTab = 0
+                    }
+                    MenuItem {
+                        text: "Recently played (" + page.history.length + ")"
+                        onClicked: page.activeTab = 1
+                    }
                 }
             }
-
-            Item { width: 1; height: Theme.paddingSmall }
         }
 
         delegate: TrackItem {
             width: listView.width
             trackData: modelData
-            onPlayClicked: {
-                var list = page.activeTab === 0 ? page.favorites : page.history
-                app.playTrack(modelData, list, false)
-            }
+            onPlayClicked: app.playTrack(modelData, page.currentList, false)
             onOpenDetailClicked: app.openBrowseDetail(modelData)
         }
 
         ViewPlaceholder {
-            enabled: (page.activeTab === 0 ? page.favorites : page.history).length === 0
+            enabled: page.currentList.length === 0
             text: page.activeTab === 0 ? "No favorites yet" : "No play history yet"
             hintText: page.activeTab === 0
-                ? "Favorite tracks to save them here and play offline"
+                ? "Press and hold any song to save it offline"
                 : "Tracks you play will show up here"
         }
 

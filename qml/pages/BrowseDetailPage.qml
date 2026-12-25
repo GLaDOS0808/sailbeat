@@ -77,6 +77,11 @@ Page {
                 text: "Shuffle play"
                 onClicked: page.playAll(true)
             }
+            MenuItem {
+                visible: (page.detail.tracks || []).length > 0
+                text: "Play all"
+                onClicked: page.playAll(false)
+            }
         }
 
         Column {
@@ -96,16 +101,18 @@ Page {
                 spacing: Theme.paddingLarge
 
                 Item {
-                    width: page.isLandscape ? Theme.itemSizeHuge * 1.5 : Math.min(parent.width * 0.42, Theme.itemSizeHuge * 1.6)
+                    width: page.isLandscape ? Theme.itemSizeHuge * 1.45 : Math.min(parent.width * 0.40, Theme.itemSizeHuge * 1.55)
                     height: width
 
                     Rectangle {
                         anchors.fill: parent
-                        radius: page.initialKind === "artist" ? width / 2 : 10
-                        color: Theme.rgba(Theme.highlightBackgroundColor, 0.22)
+                        radius: page.initialKind === "artist" ? width / 2 : 0
+                        color: Theme.rgba(Theme.highlightBackgroundColor, Theme.highlightBackgroundOpacity)
+                        visible: heroImg.status !== Image.Ready
                     }
 
                     Image {
+                        id: heroImg
                         anchors.fill: parent
                         source: page.detail.thumb || page.initialThumb || ""
                         fillMode: Image.PreserveAspectCrop
@@ -114,26 +121,26 @@ Page {
                 }
 
                 Column {
-                    width: Math.max(Theme.itemSizeHuge * 1.5, parent.width - (page.isLandscape ? Theme.itemSizeHuge * 1.5 : Math.min(parent.width * 0.42, Theme.itemSizeHuge * 1.6)) - Theme.paddingLarge)
+                    width: Math.max(Theme.itemSizeHuge * 1.5, parent.width - (page.isLandscape ? Theme.itemSizeHuge * 1.45 : Math.min(parent.width * 0.40, Theme.itemSizeHuge * 1.55)) - Theme.paddingLarge)
                     spacing: Theme.paddingSmall
 
                     Label {
                         width: parent.width
                         text: page.detail.title || page.initialTitle
                         font.pixelSize: Theme.fontSizeLarge
-                        color: Theme.primaryColor
+                        color: Theme.highlightColor
                         wrapMode: Text.Wrap
                     }
 
+                    // Jolla guideline: tappable artist link uses primaryColor -> highlightColor on press, height >= itemSizeSmall
                     BackgroundItem {
                         id: albumArtistLink
                         width: parent.width
-                        height: Math.max(Theme.itemSizeExtraSmall * 0.75, albumArtistRow.height + Theme.paddingSmall)
+                        height: Theme.itemSizeSmall
                         visible: page.initialKind === "album" && !!(page.detail.artistId || app.hasValidArtist(page.detail.artist))
                         onClicked: app.openArtist(page.detail.artistId || "", page.detail.artist || "", "")
 
                         Row {
-                            id: albumArtistRow
                             anchors.verticalCenter: parent.verticalCenter
                             width: parent.width
                             spacing: Theme.paddingSmall
@@ -143,7 +150,7 @@ Page {
                                 width: Math.min(implicitWidth, parent.width - Theme.iconSizeSmall - Theme.paddingSmall)
                                 text: page.detail.artist || "Artist"
                                 font.pixelSize: Theme.fontSizeMedium
-                                color: albumArtistLink.highlighted ? Theme.primaryColor : Theme.highlightColor
+                                color: albumArtistLink.highlighted ? Theme.highlightColor : Theme.primaryColor
                                 maximumLineCount: 1
                                 elide: Text.ElideRight
                             }
@@ -153,7 +160,7 @@ Page {
                                 width: Theme.iconSizeExtraSmall
                                 height: Theme.iconSizeExtraSmall
                                 source: "image://theme/icon-s-right"
-                                color: albumArtistLink.highlighted ? Theme.primaryColor : Theme.highlightColor
+                                color: albumArtistLink.highlighted ? Theme.highlightColor : Theme.secondaryColor
                             }
                         }
                     }
@@ -166,22 +173,6 @@ Page {
                         wrapMode: Text.Wrap
                         visible: text !== ""
                     }
-
-                    Row {
-                        spacing: Theme.paddingMedium
-                        visible: (page.detail.tracks || []).length > 0
-
-                        Button {
-                            preferredWidth: Theme.buttonWidthSmall
-                            text: "Play"
-                            onClicked: page.playAll(false)
-                        }
-                        Button {
-                            preferredWidth: Theme.buttonWidthSmall
-                            text: "Shuffle"
-                            onClicked: page.playAll(true)
-                        }
-                    }
                 }
             }
 
@@ -190,7 +181,7 @@ Page {
                 id: descItem
                 width: parent.width
                 visible: (page.detail.description || "") !== ""
-                height: descCol.height + 2 * Theme.paddingSmall
+                height: Math.max(Theme.itemSizeSmall, descCol.height + 2 * Theme.paddingSmall)
                 enabled: descLabel.truncated || page.descriptionExpanded
                 onClicked: page.descriptionExpanded = !page.descriptionExpanded
 
@@ -220,18 +211,6 @@ Page {
                         font.pixelSize: Theme.fontSizeExtraSmall
                         color: Theme.highlightColor
                     }
-                }
-            }
-
-            Item {
-                width: parent.width
-                height: Theme.itemSizeExtraLarge
-                visible: page.loading
-
-                BusyIndicator {
-                    anchors.centerIn: parent
-                    size: BusyIndicatorSize.Large
-                    running: page.loading
                 }
             }
 
@@ -278,12 +257,18 @@ Page {
                         delegate: AlbumCard {
                             cardData: modelData
                         }
+
+                        HorizontalScrollDecorator {}
                     }
                 }
             }
         }
 
         VerticalScrollDecorator {}
+    }
+
+    PageBusyIndicator {
+        running: page.loading
     }
 
     MiniPlayer {

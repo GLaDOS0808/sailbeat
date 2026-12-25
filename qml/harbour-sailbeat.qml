@@ -510,6 +510,11 @@ ApplicationWindow {
     function openNowPlaying() {
         if (!currentTrack) return
         if (pageStack.currentPage && pageStack.currentPage.objectName === "NowPlayingPage") return
+        var prev = pageStack.previousPage(pageStack.currentPage)
+        if (prev && prev.objectName === "NowPlayingPage") {
+            pageStack.navigateBack()
+            return
+        }
         pageStack.push(Qt.resolvedUrl("pages/NowPlayingPage.qml"))
     }
 
