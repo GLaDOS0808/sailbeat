@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg width="100%" height="100%" viewBox="0 0 359 359" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xml:space="preserve" xmlns:affinity="https://www.affinity.studio/" style="fill-rule:evenodd;clip-rule:evenodd;stroke-linejoin:round;stroke-miterlimit:2;">
+    <g id="Page-1" affinity:id="Page 1" transform="matrix(4.166667,0,0,4.166667,0,0)">
+        <rect x="0" y="0" width="86" height="86" style="fill:none;"/>
+        <g transform="matrix(72.476326,-72.476326,-72.476326,-72.476326,12.806535,73.193463)">
+            <g id="Layer-1" affinity:id="Layer 1">
+                <path d="M0.711,0.295C0.548,0.457 0.285,0.457 0.122,0.295C-0.041,0.132 -0.041,-0.132 0.122,-0.295C0.285,-0.457 0.548,-0.457 0.711,-0.295C0.716,-0.29 0.996,-0.01 0.996,-0.01C1.001,-0.004 1.001,0.004 0.996,0.01L0.711,0.295Z" style="fill:url(#_Linear1);fill-rule:nonzero;"/>
+            </g>
+        </g>
+        <g transform="matrix(2.705455,0,0,2.705455,10.534545,10.534545)">
+            <path d="M23,12C23,18.075 18.075,23 12,23C5.925,23 1,18.075 1,12C1,5.925 5.925,1 12,1C18.075,1 23,5.925 23,12ZM12,7C9.257,7 7,9.257 7,12C7,14.743 9.257,17 12,17C14.743,17 17,14.743 17,12C17,9.257 14.743,7 12,7ZM6,12C6,8.708 8.708,6 12,6C15.292,6 18,8.708 18,12C18,15.292 15.292,18 12,18C8.708,18 6,15.292 6,12ZM15,12L10,9L10,15L15,12Z" style="fill:url(#_Radial2);"/>
+        </g>
+    </g>
+    <defs>
+        <linearGradient id="_Linear1" x1="0" y1="0" x2="1" y2="0" gradientUnits="userSpaceOnUse" gradientTransform="matrix(1.000007,0,0,0.8332,-0.000002,-0)"><stop offset="0" style="stop-color:rgb(255,0,0);stop-opacity:1"/><stop offset="0.45" style="stop-color:rgb(255,0,49);stop-opacity:1"/><stop offset="1" style="stop-color:rgb(255,0,166);stop-opacity:1"/></linearGradient>
+        <radialGradient id="_Radial2" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="matrix(22,0,0,22,1,12)"><stop offset="0" style="stop-color:rgb(255,185,237);stop-opacity:1"/><stop offset="0.54" style="stop-color:rgb(255,164,205);stop-opacity:1"/><stop offset="1" style="stop-color:rgb(255,90,90);stop-opacity:1"/></radialGradient>
+    </defs>
+</svg>

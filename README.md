@@ -17,7 +17,7 @@
 
 ### Browse & Discover
 * **Home & Explore Feeds:** Horizontal shelves straight from YouTube Music plus a **Recently Played** strip
-* **Search:** Live auto-suggestions with filter pills (**All, Songs, Albums, Artists, Playlists**)
+* **Search:** Live auto-suggestions with category filtering (**All, Songs, Albums, Artists, Playlists**) — swipe left from Home or pull down to search
 * **Detail Pages:** Full Album, Playlist, and Artist views with artwork headers, **Play All**, **Shuffle**, track lists, and artist discography carousels
 
 ### Playback & Queue
@@ -27,7 +27,7 @@
 * **Persistent State:** Queue, play history, favorites, and settings are stored locally in SQLite inside Sailjail's persistent app directory
 
 ### Offline & Sailfish OS Integration
-* **Offline Favorites:** Favoriting a track saves it to your Library and optionally downloads the `.m4a` locally for instant offline playback (plus an LRU stream cache with configurable cleanup)
+* **Offline Favorites:** Favoriting a track saves it to your Library and optionally downloads the `.aac` audio locally for instant offline playback (plus an LRU stream cache with configurable cleanup)
 * **Adaptive Tablet & Phone UI:** Responsive side-by-side landscape layout and portrait layout with a persistent bottom **Mini-Player**
 * **Live Cover:** Displays album art, track title/artist, and **Play/Pause** + **Next** cover actions
 * **Lockscreen & Bluetooth Controls:** Native **MPRIS (`Amber.Mpris`)** integration for Sailfish lockscreen controls, headset buttons, and Bluetooth AVRCP
@@ -39,13 +39,13 @@
 Download the latest universal `noarch` RPM from [**GitHub Releases**](https://github.com/GLaDOS0808/sailbeat/releases):
 
 ```bash
-devel-su zypper in harbour-sailbeat-1.1.0-1.noarch.rpm
+devel-su zypper in harbour-sailbeat-1.1.1-1.noarch.rpm
 ```
 
 Or via `pkcon`:
 
 ```bash
-pkcon install-local harbour-sailbeat-1.1.0-1.noarch.rpm
+pkcon install-local harbour-sailbeat-1.1.1-1.noarch.rpm
 ```
 
 ### Requirements
