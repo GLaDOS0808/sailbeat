@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+X-Nemo-Application-Type=silica-qt5
+Icon=harbour-sailbeat
+Exec=sailfish-qml harbour-sailbeat
+Name=SailBeat
+Comment=Native YouTube Music client for Sailfish OS
+
+[X-Sailjail]
+OrganizationName=io.github.glados0808
+ApplicationName=harbour-sailbeat
+Permissions=Internet;Audio

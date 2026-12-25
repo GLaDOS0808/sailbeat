@@ -1,0 +1,365 @@
+import QtQuick 2.6
+import Sailfish.Silica 1.0
+
+Page {
+    id: page
+    objectName: "NowPlayingPage"
+    allowedOrientations: Orientation.All
+
+    property bool showLyrics: false
+    property bool loadingLyrics: false
+    property string lyricsText: ""
+    property string lyricsSource: ""
+    property string lyricsVideoId: ""
+    property bool seeking: false
+
+    function loadLyricsIfNeeded() {
+        if (!app.currentTrack || !app.currentTrack.videoId) return
+        if (lyricsVideoId === app.currentTrack.videoId && (lyricsText !== "" || !loadingLyrics)) return
+        lyricsVideoId = app.currentTrack.videoId
+        lyricsText = ""
+        lyricsSource = ""
+        loadingLyrics = true
+        py.call("bridge.get_lyrics", [app.currentTrack.videoId], function(res) {
+            if (!app.currentTrack || app.currentTrack.videoId !== lyricsVideoId) return
+            lyricsText = (res && res.available) ? res.lyrics : "Lyrics unavailable for this track."
+            lyricsSource = (res && res.source) ? res.source : ""
+            loadingLyrics = false
+        }, function(err) {
+            loadingLyrics = false
+            lyricsText = "Could not fetch lyrics."
+        })
+    }
+
+    Connections {
+        target: app
+        onCurrentTrackChanged: {
+            page.lyricsVideoId = ""
+            page.lyricsText = ""
+            page.lyricsSource = ""
+            if (page.showLyrics) {
+                page.loadLyricsIfNeeded()
+            }
+        }
+    }
+
+    // Ambient dimmed artwork backdrop
+    Image {
+        anchors.fill: parent
+        source: app.currentTrack ? (app.currentTrack.thumb || "") : ""
+        fillMode: Image.PreserveAspectCrop
+        opacity: 0.18
+        asynchronous: true
+    }
+
+    SilicaFlickable {
+        anchors.fill: parent
+        contentHeight: Math.max(parent.height, contentItemCol.height + Theme.paddingLarge)
+
+        PullDownMenu {
+            MenuItem {
+                text: "Start radio from this track"
+                enabled: app.currentTrack !== null
+                onClicked: app.startRadioFor(app.currentTrack)
+            }
+            MenuItem {
+                visible: !!(app.currentTrack && app.currentTrack.albumId)
+                text: "Go to album"
+                onClicked: app.openBrowseDetail({
+                    "browseId": app.currentTrack.albumId,
+                    "title": app.currentTrack.album || "Album",
+                    "thumb": app.currentTrack.thumb || "",
+                    "kind": "album"
+                })
+            }
+            MenuItem {
+                text: "Up Next Queue (" + app.queue.length + ")"
+                onClicked: pageStack.push(Qt.resolvedUrl("QueuePage.qml"))
+            }
+        }
+
+        Column {
+            id: contentItemCol
+            width: parent.width
+            spacing: Theme.paddingMedium
+
+            PageHeader {
+                title: "Now Playing"
+                description: (app.currentTrack && app.isOffline(app.currentTrack.videoId)) ? "Playing offline" : "YouTube Music"
+            }
+
+            // Responsive Layout: Side-by-side in landscape, stacked in portrait
+            Grid {
+                width: parent.width - 2 * Theme.horizontalPageMargin
+                anchors.horizontalCenter: parent.horizontalCenter
+                columns: page.isLandscape ? 2 : 1
+                spacing: Theme.paddingLarge
+
+                // Left / Top: Album Art OR Lyrics Panel
+                Item {
+                    width: page.isLandscape ? (parent.width * 0.45) : parent.width
+                    height: page.isLandscape ? Math.min(page.height - Theme.itemSizeLarge * 1.8, width) : Math.min(width * 0.86, page.height * 0.46)
+
+                    // Album Artwork
+                    Item {
+                        anchors.centerIn: parent
+                        width: Math.min(parent.width, parent.height)
+                        height: width
+                        visible: !page.showLyrics
+
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: 12
+                            color: Theme.rgba(Theme.highlightBackgroundColor, 0.22)
+                        }
+
+                        Image {
+                            anchors.fill: parent
+                            source: app.currentTrack ? (app.currentTrack.thumb || "") : ""
+                            fillMode: Image.PreserveAspectCrop
+                            asynchronous: true
+                        }
+                    }
+
+                    // Lyrics View
+                    SilicaFlickable {
+                        anchors.fill: parent
+                        visible: page.showLyrics
+                        clip: true
+                        contentHeight: lyricsCol.height + Theme.paddingLarge
+
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: 10
+                            color: Theme.rgba(Theme.highlightDimmerColor, 0.55)
+                        }
+
+                        Column {
+                            id: lyricsCol
+                            width: parent.width - 2 * Theme.paddingLarge
+                            x: Theme.paddingLarge
+                            y: Theme.paddingLarge
+                            spacing: Theme.paddingMedium
+
+                            BusyIndicator {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                size: BusyIndicatorSize.Medium
+                                running: page.loadingLyrics
+                                visible: page.loadingLyrics
+                            }
+
+                            Label {
+                                width: parent.width
+                                text: page.lyricsText
+                                color: Theme.primaryColor
+                                font.pixelSize: Theme.fontSizeMedium
+                                wrapMode: Text.Wrap
+                            }
+
+                            Label {
+                                width: parent.width
+                                text: page.lyricsSource
+                                color: Theme.secondaryColor
+                                font.pixelSize: Theme.fontSizeExtraSmall
+                                visible: text !== ""
+                            }
+                        }
+
+                        VerticalScrollDecorator {}
+                    }
+                }
+
+                // Right / Bottom: Track Info, Scrubber, Transport & Actions
+                Column {
+                    width: page.isLandscape ? (parent.width * 0.55 - Theme.paddingLarge) : parent.width
+                    spacing: Theme.paddingMedium
+
+                    Column {
+                        width: parent.width
+                        spacing: 4
+
+                        Label {
+                            width: parent.width
+                            text: app.currentTrack ? app.currentTrack.title : "Nothing playing"
+                            font.pixelSize: Theme.fontSizeExtraLarge
+                            color: Theme.primaryColor
+                            wrapMode: Text.Wrap
+                            maximumLineCount: 2
+                            elide: Text.ElideRight
+                            horizontalAlignment: page.isLandscape ? Text.AlignLeft : Text.AlignHCenter
+                        }
+
+                        Label {
+                            width: parent.width
+                            text: app.currentTrack ? app.currentTrack.artist : ""
+                            font.pixelSize: Theme.fontSizeMedium
+                            color: Theme.highlightColor
+                            maximumLineCount: 1
+                            elide: Text.ElideRight
+                            horizontalAlignment: page.isLandscape ? Text.AlignLeft : Text.AlignHCenter
+                        }
+
+                        Label {
+                            width: parent.width
+                            text: (app.currentTrack && app.currentTrack.album) ? app.currentTrack.album : ""
+                            font.pixelSize: Theme.fontSizeSmall
+                            color: Theme.secondaryColor
+                            maximumLineCount: 1
+                            elide: Text.ElideRight
+                            horizontalAlignment: page.isLandscape ? Text.AlignLeft : Text.AlignHCenter
+                            visible: text !== ""
+                        }
+                    }
+
+                    // Progress Slider
+                    Column {
+                        width: parent.width
+                        spacing: 0
+
+                        Slider {
+                            id: seekSlider
+                            width: parent.width
+                            minimumValue: 0
+                            maximumValue: Math.max(1000, app.trackDurationMs)
+                            value: page.seeking ? value : player.position
+                            onPressedChanged: {
+                                if (pressed) {
+                                    page.seeking = true
+                                } else {
+                                    page.seeking = false
+                                    player.seek(Math.floor(value))
+                                }
+                            }
+                        }
+
+                        Item {
+                            width: parent.width
+                            height: Theme.fontSizeExtraSmall + Theme.paddingSmall
+
+                            Label {
+                                anchors.left: parent.left
+                                text: app.formatMs(page.seeking ? seekSlider.value : player.position)
+                                font.pixelSize: Theme.fontSizeExtraSmall
+                                color: Theme.secondaryColor
+                            }
+
+                            Label {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                text: app.loadingTrack ? "Buffering..." : ""
+                                font.pixelSize: Theme.fontSizeExtraSmall
+                                color: Theme.highlightColor
+                                visible: app.loadingTrack
+                            }
+
+                            Label {
+                                anchors.right: parent.right
+                                text: app.formatMs(app.trackDurationMs)
+                                font.pixelSize: Theme.fontSizeExtraSmall
+                                color: Theme.secondaryColor
+                            }
+                        }
+                    }
+
+                    // Main Transport Controls
+                    Row {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        spacing: Theme.paddingLarge
+
+                        IconButton {
+                            anchors.verticalCenter: parent.verticalCenter
+                            icon.source: "image://theme/icon-m-shuffle"
+                            highlighted: app.shuffleMode
+                            icon.color: app.shuffleMode ? Theme.highlightColor : Theme.primaryColor
+                            onClicked: {
+                                app.shuffleMode = !app.shuffleMode
+                                app.syncMpris()
+                            }
+                        }
+
+                        IconButton {
+                            anchors.verticalCenter: parent.verticalCenter
+                            icon.source: "image://theme/icon-m-previous"
+                            onClicked: app.playPrevious()
+                        }
+
+                        IconButton {
+                            anchors.verticalCenter: parent.verticalCenter
+                            icon.source: app.isPlaying ? "image://theme/icon-l-pause" : "image://theme/icon-l-play"
+                            onClicked: app.togglePlayPause()
+                        }
+
+                        IconButton {
+                            anchors.verticalCenter: parent.verticalCenter
+                            icon.source: "image://theme/icon-m-next"
+                            onClicked: app.playNext()
+                        }
+
+                        IconButton {
+                            anchors.verticalCenter: parent.verticalCenter
+                            icon.source: app.repeatMode === 2 ? "image://theme/icon-m-repeat-single" : "image://theme/icon-m-repeat"
+                            highlighted: app.repeatMode > 0
+                            icon.color: app.repeatMode > 0 ? Theme.highlightColor : Theme.primaryColor
+                            onClicked: app.cycleRepeat()
+                        }
+                    }
+
+                    // Action Row: Favorite (Offline), Lyrics, Queue
+                    Row {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        spacing: Theme.paddingLarge
+
+                        IconButton {
+                            icon.source: (app.currentTrack && app.isFavorite(app.currentTrack.videoId))
+                                ? "image://theme/icon-m-favorite-selected"
+                                : "image://theme/icon-m-favorite"
+                            icon.color: (app.currentTrack && app.isFavorite(app.currentTrack.videoId))
+                                ? Theme.highlightColor
+                                : Theme.primaryColor
+                            onClicked: app.toggleFavorite(app.currentTrack)
+                        }
+
+                        Button {
+                            preferredWidth: Theme.buttonWidthSmall
+                            text: page.showLyrics ? "Artwork" : "Lyrics"
+                            onClicked: {
+                                page.showLyrics = !page.showLyrics
+                                if (page.showLyrics) page.loadLyricsIfNeeded()
+                            }
+                        }
+
+                        Button {
+                            preferredWidth: Theme.buttonWidthSmall
+                            text: "Queue (" + app.queue.length + ")"
+                            onClicked: pageStack.push(Qt.resolvedUrl("QueuePage.qml"))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        visible: app.errorBanner !== ""
+        z: 100
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: Theme.paddingLarge
+        width: Math.min(parent.width - 2 * Theme.horizontalPageMargin, npToastLabel.implicitWidth + 2 * Theme.paddingLarge)
+        height: npToastLabel.implicitHeight + 2 * Theme.paddingMedium
+        radius: Theme.paddingSmall
+        color: Theme.rgba(Theme.highlightDimmerColor, 0.94)
+        border.color: Theme.rgba(Theme.highlightColor, 0.5)
+        border.width: 1
+
+        Label {
+            id: npToastLabel
+            anchors.centerIn: parent
+            width: Math.min(implicitWidth, page.width - 4 * Theme.horizontalPageMargin)
+            text: app.errorBanner
+            color: Theme.primaryColor
+            font.pixelSize: Theme.fontSizeSmall
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
+        }
+    }
+}
