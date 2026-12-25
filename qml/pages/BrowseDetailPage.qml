@@ -16,6 +16,8 @@ Page {
     property bool descriptionExpanded: false
     property var detail: ({
         "title": initialTitle,
+        "artist": "",
+        "artistId": "",
         "subtitle": "",
         "description": "",
         "thumb": initialThumb,
@@ -64,6 +66,11 @@ Page {
             MenuItem {
                 text: "Refresh"
                 onClicked: page.loadDetail()
+            }
+            MenuItem {
+                visible: page.initialKind === "album" && !!(page.detail.artistId || app.hasValidArtist(page.detail.artist))
+                text: "Go to artist"
+                onClicked: app.openArtist(page.detail.artistId || "", page.detail.artist || "", "")
             }
             MenuItem {
                 visible: (page.detail.tracks || []).length > 0
@@ -116,6 +123,39 @@ Page {
                         font.pixelSize: Theme.fontSizeLarge
                         color: Theme.primaryColor
                         wrapMode: Text.Wrap
+                    }
+
+                    BackgroundItem {
+                        id: albumArtistLink
+                        width: parent.width
+                        height: Math.max(Theme.itemSizeExtraSmall * 0.75, albumArtistRow.height + Theme.paddingSmall)
+                        visible: page.initialKind === "album" && !!(page.detail.artistId || app.hasValidArtist(page.detail.artist))
+                        onClicked: app.openArtist(page.detail.artistId || "", page.detail.artist || "", "")
+
+                        Row {
+                            id: albumArtistRow
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: parent.width
+                            spacing: Theme.paddingSmall
+
+                            Label {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: Math.min(implicitWidth, parent.width - Theme.iconSizeSmall - Theme.paddingSmall)
+                                text: page.detail.artist || "Artist"
+                                font.pixelSize: Theme.fontSizeMedium
+                                color: albumArtistLink.highlighted ? Theme.primaryColor : Theme.highlightColor
+                                maximumLineCount: 1
+                                elide: Text.ElideRight
+                            }
+
+                            Icon {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: Theme.iconSizeExtraSmall
+                                height: Theme.iconSizeExtraSmall
+                                source: "image://theme/icon-s-right"
+                                color: albumArtistLink.highlighted ? Theme.primaryColor : Theme.highlightColor
+                            }
+                        }
                     }
 
                     Label {

@@ -11,7 +11,22 @@ Page {
     property string lyricsText: ""
     property string lyricsSource: ""
     property string lyricsVideoId: ""
-    property bool seeking: false
+    property bool seekGrace: false
+
+    Timer {
+        id: seekGraceTimer
+        interval: 400
+        onTriggered: {
+            page.seekGrace = false
+            if (!seekSlider.down) {
+                seekSlider.value = player.position
+            }
+        }
+    }
+
+    Component.onCompleted: {
+        seekSlider.value = player.position
+    }
 
     function loadLyricsIfNeeded() {
         if (!app.currentTrack || !app.currentTrack.videoId) return
@@ -37,8 +52,20 @@ Page {
             page.lyricsVideoId = ""
             page.lyricsText = ""
             page.lyricsSource = ""
+            page.seekGrace = false
+            seekGraceTimer.stop()
+            seekSlider.value = 0
             if (page.showLyrics) {
                 page.loadLyricsIfNeeded()
+            }
+        }
+    }
+
+    Connections {
+        target: player
+        onPositionChanged: {
+            if (!seekSlider.down && !page.seekGrace) {
+                seekSlider.value = player.position
             }
         }
     }
@@ -61,6 +88,11 @@ Page {
                 text: "Start radio from this track"
                 enabled: app.currentTrack !== null
                 onClicked: app.startRadioFor(app.currentTrack)
+            }
+            MenuItem {
+                visible: !!(app.currentTrack && (app.currentTrack.artistId || app.hasValidArtist(app.currentTrack.artist)))
+                text: "Go to artist"
+                onClicked: app.openArtist(app.currentTrack.artistId || "", app.currentTrack.artist || "", "")
             }
             MenuItem {
                 visible: !!(app.currentTrack && app.currentTrack.albumId)
@@ -189,25 +221,51 @@ Page {
                             horizontalAlignment: page.isLandscape ? Text.AlignLeft : Text.AlignHCenter
                         }
 
-                        Label {
+                        BackgroundItem {
+                            id: artistLink
                             width: parent.width
-                            text: app.currentTrack ? app.currentTrack.artist : ""
-                            font.pixelSize: Theme.fontSizeMedium
-                            color: Theme.highlightColor
-                            maximumLineCount: 1
-                            elide: Text.ElideRight
-                            horizontalAlignment: page.isLandscape ? Text.AlignLeft : Text.AlignHCenter
+                            height: Math.max(Theme.fontSizeMedium + Theme.paddingSmall, artistLbl.implicitHeight + Theme.paddingSmall)
+                            enabled: !!(app.currentTrack && (app.currentTrack.artistId || app.hasValidArtist(app.currentTrack.artist)))
+                            visible: app.currentTrack && (app.currentTrack.artist || "") !== ""
+                            onClicked: app.openArtist(app.currentTrack.artistId || "", app.currentTrack.artist || "", "")
+
+                            Label {
+                                id: artistLbl
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: parent.width
+                                text: app.currentTrack ? (app.currentTrack.artist + (artistLink.enabled ? " ›" : "")) : ""
+                                font.pixelSize: Theme.fontSizeMedium
+                                color: artistLink.highlighted ? Theme.primaryColor : Theme.highlightColor
+                                maximumLineCount: 1
+                                elide: Text.ElideRight
+                                horizontalAlignment: page.isLandscape ? Text.AlignLeft : Text.AlignHCenter
+                            }
                         }
 
-                        Label {
+                        BackgroundItem {
+                            id: albumLink
                             width: parent.width
-                            text: (app.currentTrack && app.currentTrack.album) ? app.currentTrack.album : ""
-                            font.pixelSize: Theme.fontSizeSmall
-                            color: Theme.secondaryColor
-                            maximumLineCount: 1
-                            elide: Text.ElideRight
-                            horizontalAlignment: page.isLandscape ? Text.AlignLeft : Text.AlignHCenter
-                            visible: text !== ""
+                            height: Math.max(Theme.fontSizeSmall + Theme.paddingSmall / 2, albumLbl.implicitHeight + Theme.paddingSmall / 2)
+                            enabled: !!(app.currentTrack && app.currentTrack.albumId)
+                            visible: !!(app.currentTrack && app.currentTrack.album)
+                            onClicked: app.openBrowseDetail({
+                                "browseId": app.currentTrack.albumId,
+                                "title": app.currentTrack.album || "Album",
+                                "thumb": app.currentTrack.thumb || "",
+                                "kind": "album"
+                            })
+
+                            Label {
+                                id: albumLbl
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: parent.width
+                                text: (app.currentTrack && app.currentTrack.album) ? app.currentTrack.album : ""
+                                font.pixelSize: Theme.fontSizeSmall
+                                color: albumLink.highlighted ? Theme.highlightColor : Theme.secondaryColor
+                                maximumLineCount: 1
+                                elide: Text.ElideRight
+                                horizontalAlignment: page.isLandscape ? Text.AlignLeft : Text.AlignHCenter
+                            }
                         }
                     }
 
@@ -219,16 +277,17 @@ Page {
                         Slider {
                             id: seekSlider
                             width: parent.width
+                            leftMargin: Theme.paddingMedium
+                            rightMargin: Theme.paddingMedium
                             minimumValue: 0
                             maximumValue: Math.max(1000, app.trackDurationMs)
-                            value: page.seeking ? value : player.position
-                            onPressedChanged: {
-                                if (pressed) {
-                                    page.seeking = true
-                                } else {
-                                    page.seeking = false
-                                    player.seek(Math.floor(value))
-                                }
+                            value: 0
+                            onReleased: {
+                                var target = Math.floor(sliderValue)
+                                page.seekGrace = true
+                                seekGraceTimer.restart()
+                                value = target
+                                player.seek(target)
                             }
                         }
 
@@ -238,7 +297,7 @@ Page {
 
                             Label {
                                 anchors.left: parent.left
-                                text: app.formatMs(page.seeking ? seekSlider.value : player.position)
+                                text: app.formatMs((seekSlider.down || page.seekGrace) ? seekSlider.sliderValue : player.position)
                                 font.pixelSize: Theme.fontSizeExtraSmall
                                 color: Theme.secondaryColor
                             }

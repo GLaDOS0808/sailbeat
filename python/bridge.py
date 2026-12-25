@@ -87,6 +87,11 @@ def get_browse_detail(browse_id):
     return detail
 
 
+def find_artist(artist_name):
+    _ensure()
+    return _client.find_artist(artist_name)
+
+
 def prepare_playback(track):
     """Record play history, resolve stream URL via loopback proxy, return stream info."""
     _ensure()

@@ -16,6 +16,8 @@ BackgroundItem {
         }
     }
 
+    onPressAndHold: app.openItemActions(cardData)
+
     Column {
         anchors.fill: parent
         anchors.margins: Theme.paddingSmall

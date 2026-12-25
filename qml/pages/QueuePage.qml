@@ -51,8 +51,27 @@ Page {
                     onClicked: app.removeFromQueue(index)
                 }
                 MenuItem {
+                    text: "Start radio"
+                    onClicked: app.startRadioFor(modelData)
+                }
+                MenuItem {
                     text: app.isFavorite(modelData.videoId) ? "Remove favorite" : "Favorite & cache offline"
                     onClicked: app.toggleFavorite(modelData)
+                }
+                MenuItem {
+                    visible: !!(modelData && (modelData.artistId || app.hasValidArtist(modelData.artist)))
+                    text: "Go to artist"
+                    onClicked: app.openArtist(modelData.artistId || "", modelData.artist || "", "")
+                }
+                MenuItem {
+                    visible: !!(modelData && modelData.albumId)
+                    text: "Go to album"
+                    onClicked: app.openBrowseDetail({
+                        "browseId": modelData.albumId,
+                        "title": modelData.album || "Album",
+                        "thumb": modelData.thumb || "",
+                        "kind": "album"
+                    })
                 }
             }
 

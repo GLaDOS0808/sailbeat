@@ -21,28 +21,65 @@ ListItem {
         }
     }
 
-    menu: ContextMenu {
-        visible: !trackData.kind || trackData.kind === "song"
+    readonly property string itemKind: (trackData && trackData.kind) ? trackData.kind : "song"
+    readonly property bool isSong: itemKind === "song"
+    readonly property bool isArtist: itemKind === "artist"
+    readonly property bool isAlbum: itemKind === "album"
+    readonly property bool isPlaylist: itemKind === "playlist"
 
+    menu: ContextMenu {
+        // Song actions
         MenuItem {
+            visible: item.isSong
             text: "Play next"
             onClicked: app.playNextInQueue(trackData)
         }
         MenuItem {
+            visible: item.isSong
             text: "Add to queue"
             onClicked: app.addToQueue(trackData)
         }
         MenuItem {
+            visible: item.isSong
             text: "Start radio"
             onClicked: app.startRadioFor(trackData)
         }
         MenuItem {
-            visible: showFavoriteAction
+            visible: item.isSong && showFavoriteAction
             text: app.isFavorite(trackData.videoId) ? "Remove favorite" : "Favorite & cache offline"
             onClicked: app.toggleFavorite(trackData)
         }
+
+        // Album / Playlist / Artist actions
         MenuItem {
-            visible: !!(trackData.albumId)
+            visible: !item.isSong
+            text: item.isArtist ? "Play top songs" : "Play all"
+            onClicked: app.playBrowseCollection(trackData, false)
+        }
+        MenuItem {
+            visible: !item.isSong
+            text: item.isArtist ? "Shuffle top songs" : "Shuffle play"
+            onClicked: app.playBrowseCollection(trackData, true)
+        }
+        MenuItem {
+            visible: item.isAlbum || item.isPlaylist
+            text: "Add all to queue"
+            onClicked: app.queueBrowseCollection(trackData)
+        }
+        MenuItem {
+            visible: !item.isSong
+            text: item.isArtist ? "Open artist" : (item.isAlbum ? "Open album" : "Open playlist")
+            onClicked: item.openDetailClicked()
+        }
+
+        // Navigation actions
+        MenuItem {
+            visible: !item.isArtist && !!(trackData && (trackData.artistId || app.hasValidArtist(trackData.artist)))
+            text: "Go to artist"
+            onClicked: app.openArtist(trackData.artistId || "", trackData.artist || "", "")
+        }
+        MenuItem {
+            visible: item.isSong && !!(trackData && trackData.albumId)
             text: "Go to album"
             onClicked: app.openBrowseDetail({
                 "browseId": trackData.albumId,

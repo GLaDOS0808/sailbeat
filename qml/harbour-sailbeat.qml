@@ -418,6 +418,12 @@ ApplicationWindow {
         })
     }
 
+    function hasValidArtist(name) {
+        if (!name) return false
+        var s = ("" + name).trim()
+        return s !== "" && s !== "Unknown Artist" && s !== "YouTube Music"
+    }
+
     function openBrowseDetail(item) {
         if (!item || !item.browseId) return
         pageStack.push(Qt.resolvedUrl("pages/BrowseDetailPage.qml"), {
@@ -425,6 +431,79 @@ ApplicationWindow {
             "initialTitle": item.title || "",
             "initialThumb": item.thumb || "",
             "initialKind": item.kind || "album"
+        })
+    }
+
+    function openArtist(artistId, artistName, thumb) {
+        if (artistId) {
+            openBrowseDetail({
+                "browseId": artistId,
+                "title": artistName || "Artist",
+                "thumb": thumb || "",
+                "kind": "artist"
+            })
+            return
+        }
+        if (!hasValidArtist(artistName)) return
+        showToast("Opening " + artistName + "...")
+        py.call("bridge.find_artist", [artistName], function(res) {
+            if (res && res.browseId) {
+                openBrowseDetail(res)
+            } else {
+                showToast("Artist page not found")
+            }
+        }, function(err) {
+            showToast("Could not load artist")
+        })
+    }
+
+    function playBrowseCollection(item, shuffle) {
+        if (!item || !item.browseId) return
+        showToast("Loading " + (item.title || "tracks") + "...")
+        py.call("bridge.get_browse_detail", [item.browseId], function(detail) {
+            var tracks = (detail && detail.tracks) ? detail.tracks.slice() : []
+            if (tracks.length === 0) {
+                showToast("No playable tracks found")
+                return
+            }
+            if (shuffle) {
+                for (var i = tracks.length - 1; i > 0; i--) {
+                    var j = Math.floor(Math.random() * (i + 1))
+                    var tmp = tracks[i]
+                    tracks[i] = tracks[j]
+                    tracks[j] = tmp
+                }
+            }
+            playTrack(tracks[0], tracks, false)
+        }, function(err) {
+            showToast("Failed to load tracks")
+        })
+    }
+
+    function queueBrowseCollection(item) {
+        if (!item || !item.browseId) return
+        py.call("bridge.get_browse_detail", [item.browseId], function(detail) {
+            var tracks = (detail && detail.tracks) ? detail.tracks : []
+            if (tracks.length === 0) {
+                showToast("No playable tracks found")
+                return
+            }
+            var q = queue.slice()
+            for (var i = 0; i < tracks.length; i++) {
+                if (tracks[i] && tracks[i].videoId) q.push(tracks[i])
+            }
+            queue = q
+            py.call("bridge.save_queue", [queue, queueIndex], function() {})
+            showToast("Added " + tracks.length + " tracks to queue")
+        }, function(err) {
+            showToast("Failed to load tracks")
+        })
+    }
+
+    function openItemActions(item) {
+        if (!item) return
+        pageStack.push(Qt.resolvedUrl("pages/ItemActionsPage.qml"), {
+            "itemData": item
         })
     }
 

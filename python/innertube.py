@@ -209,7 +209,7 @@ class InnerTubeClient:
 
     # --- Parsing helpers ---
 
-    def _parse_list_item(self, item, default_album="", default_album_id="", default_thumb="", default_artist=""):
+    def _parse_list_item(self, item, default_album="", default_album_id="", default_thumb="", default_artist="", default_artist_id=""):
         flex = item.get("flexColumns", [])
         title = ""
         subtitle_parts = []
@@ -308,6 +308,8 @@ class InnerTubeClient:
 
         if not artist and default_artist and kind == "song":
             artist = default_artist
+        if not artist_id and default_artist_id and kind == "song":
+            artist_id = default_artist_id
 
         if kind == "artist":
             artist = title
@@ -372,21 +374,40 @@ class InnerTubeClient:
         else:
             return None
 
-        # Best-effort artist extraction from subtitle
-        parts = [p.strip() for p in re.split(r"[•·]", subtitle) if p.strip()]
+        # Best-effort artist + artistId extraction from subtitle runs
         artist = ""
-        for p in parts:
-            if p.lower() not in ("album", "ep", "single", "song", "playlist", "video") and not re.match(r"^\d{4}$", p):
-                artist = p
-                break
+        artist_id = ""
+        for r in item.get("subtitle", {}).get("runs", []):
+            t = r.get("text", "").strip()
+            if not t or t in ("•", "·", ",", "&"):
+                continue
+            be = r.get("navigationEndpoint", {}).get("browseEndpoint", {})
+            rbid = be.get("browseId", "")
+            rpt = (
+                be.get("browseEndpointContextSupportedConfigs", {})
+                .get("browseEndpointContextMusicConfig", {})
+                .get("pageType", "")
+            )
+            if rpt == "MUSIC_PAGE_TYPE_ARTIST" or rbid.startswith("UC"):
+                if not artist:
+                    artist = t
+                    artist_id = rbid
+                else:
+                    artist += ", " + t
+        if not artist:
+            parts = [p.strip() for p in re.split(r"[•·]", subtitle) if p.strip()]
+            for p in parts:
+                if p.lower() not in ("album", "ep", "single", "song", "playlist", "video") and not re.match(r"^\d{4}$", p):
+                    artist = p
+                    break
 
         return {
             "kind": kind,
             "videoId": video_id,
             "browseId": browse_id,
             "title": title,
-            "artist": artist or subtitle or "YouTube Music",
-            "artistId": "",
+            "artist": title if kind == "artist" else (artist or subtitle or "YouTube Music"),
+            "artistId": browse_id if kind == "artist" else artist_id,
             "album": title if kind == "album" else "",
             "albumId": browse_id if kind == "album" else "",
             "subtitle": subtitle,
@@ -477,8 +498,22 @@ class InnerTubeClient:
             vid = nav.get("watchEndpoint", {}).get("videoId", "")
             bid = nav.get("browseEndpoint", {}).get("browseId", "")
             card_default_artist = ""
+            card_default_artist_id = ""
             if title and (vid or bid):
                 kind = "song" if vid else ("artist" if bid.startswith("UC") else ("album" if bid.startswith("MPRE") else "playlist"))
+                # Extract linked artistId from subtitle runs when present
+                card_artist_id = ""
+                for r in card.get("subtitle", {}).get("runs", []):
+                    be = r.get("navigationEndpoint", {}).get("browseEndpoint", {})
+                    rbid = be.get("browseId", "")
+                    rpt = (
+                        be.get("browseEndpointContextSupportedConfigs", {})
+                        .get("browseEndpointContextMusicConfig", {})
+                        .get("pageType", "")
+                    )
+                    if rpt == "MUSIC_PAGE_TYPE_ARTIST" or rbid.startswith("UC"):
+                        card_artist_id = rbid
+                        break
                 # Parse subtitle parts cleanly (e.g. "Song • TUIDE • 2:20" or "Artist • 15M monthly audience")
                 raw_parts = [p.strip() for p in re.split(r"[•·]", subtitle) if p.strip()]
                 card_dur = ""
@@ -494,6 +529,7 @@ class InnerTubeClient:
                     elif not card_artist:
                         card_artist = p
                 card_default_artist = title if kind == "artist" else card_artist
+                card_default_artist_id = bid if kind == "artist" else card_artist_id
                 if _matches_category(kind):
                     key = (kind, vid or bid)
                     if key not in seen:
@@ -505,7 +541,7 @@ class InnerTubeClient:
                             "browseId": bid,
                             "title": title,
                             "artist": title if kind == "artist" else (card_artist or "Unknown Artist"),
-                            "artistId": bid if kind == "artist" else "",
+                            "artistId": bid if kind == "artist" else card_artist_id,
                             "album": title if kind == "album" else "",
                             "albumId": bid if kind == "album" else "",
                             "subtitle": clean_sub,
@@ -521,6 +557,7 @@ class InnerTubeClient:
                 parsed = self._parse_list_item(
                     content["musicResponsiveListItemRenderer"],
                     default_artist=card_default_artist,
+                    default_artist_id=card_default_artist_id,
                 )
                 if not parsed or not _matches_category(parsed["kind"]):
                     continue
@@ -553,6 +590,8 @@ class InnerTubeClient:
         subtitle = ""
         description = ""
         thumb = ""
+        artist = ""
+        artist_id = ""
         kind = "artist" if browse_id.startswith("UC") else ("album" if browse_id.startswith("MPRE") else "playlist")
 
         # Parse header across multiple possible YouTube Music header renderers
@@ -567,6 +606,27 @@ class InnerTubeClient:
                 sub1 = _runs_text(hdr.get("subtitle", {})).strip()
                 sub2 = _runs_text(hdr.get("secondSubtitle", {})).strip()
                 strap = _runs_text(hdr.get("straplineTextOne", {})).strip()
+                # Extract linked artist + artistId from strapline/subtitle runs (e.g. on Album pages)
+                for field_name in ("straplineTextOne", "subtitle"):
+                    for r in hdr.get(field_name, {}).get("runs", []):
+                        t = r.get("text", "").strip()
+                        if not t or t in ("•", "·", ",", "&"):
+                            continue
+                        be = r.get("navigationEndpoint", {}).get("browseEndpoint", {})
+                        rbid = be.get("browseId", "")
+                        rpt = (
+                            be.get("browseEndpointContextSupportedConfigs", {})
+                            .get("browseEndpointContextMusicConfig", {})
+                            .get("pageType", "")
+                        )
+                        if rpt == "MUSIC_PAGE_TYPE_ARTIST" or rbid.startswith("UC"):
+                            if not artist:
+                                artist = t
+                                artist_id = rbid
+                            else:
+                                artist += ", " + t
+                if not artist and kind == "album" and strap:
+                    artist = strap
                 monthly = _runs_text(hdr.get("monthlyListenerCount", {})).strip()
                 sub_cnt = _runs_text(
                     hdr.get("subscriptionButton", {})
@@ -575,7 +635,9 @@ class InnerTubeClient:
                 ).strip()
                 if sub_cnt and "sub" not in sub_cnt.lower():
                     sub_cnt = sub_cnt + " subscribers"
-                subtitle = " • ".join(p for p in (strap, sub1, sub2, monthly, sub_cnt) if p) or subtitle
+                # On album pages where artist is shown as its own clickable chip, avoid repeating strap in subtitle
+                sub_parts = (sub1, sub2, monthly, sub_cnt) if (kind == "album" and artist) else (strap, sub1, sub2, monthly, sub_cnt)
+                subtitle = " • ".join(p for p in sub_parts if p) or subtitle
                 desc_obj = hdr.get("description", {})
                 if "musicDescriptionShelfRenderer" in desc_obj:
                     description = _runs_text(desc_obj["musicDescriptionShelfRenderer"].get("description", {})).strip()
@@ -585,6 +647,10 @@ class InnerTubeClient:
                 break
             if title:
                 break
+
+        if kind == "artist":
+            artist = title
+            artist_id = browse_id
 
         if not description:
             for ds in _walk(data, "musicDescriptionShelfRenderer"):
@@ -605,12 +671,22 @@ class InnerTubeClient:
                         default_album=title if kind == "album" else "",
                         default_album_id=browse_id if kind == "album" else "",
                         default_thumb=thumb,
+                        default_artist=artist if kind in ("album", "artist") else "",
+                        default_artist_id=artist_id if kind in ("album", "artist") else "",
                     )
                     if parsed and parsed["kind"] == "song" and parsed["videoId"] not in seen_vids:
-                        if kind == "album" and parsed["artist"] == "Unknown Artist" and subtitle:
-                            parsed["artist"] = subtitle.split("•")[0].strip()
+                        if kind == "album" and parsed["artist"] == "Unknown Artist" and (artist or subtitle):
+                            parsed["artist"] = artist or subtitle.split("•")[0].strip()
                         seen_vids.add(parsed["videoId"])
                         tracks.append(parsed)
+
+        if kind == "album" and not artist_id:
+            for t in tracks:
+                if t.get("artistId"):
+                    artist_id = t["artistId"]
+                    if not artist:
+                        artist = t.get("artist", "")
+                    break
 
         # Related shelves (e.g., Albums / Singles on Artist pages)
         shelves = []
@@ -632,12 +708,31 @@ class InnerTubeClient:
             "browseId": browse_id,
             "kind": kind,
             "title": title or "Details",
+            "artist": artist,
+            "artistId": artist_id,
             "subtitle": subtitle,
             "description": description,
             "thumb": thumb,
             "tracks": tracks,
             "shelves": shelves,
         }
+
+    def find_artist(self, artist_name):
+        """Resolve an artist name to their YouTube Music artist browseId."""
+        if not artist_name or not artist_name.strip():
+            return None
+        # Split multi-artist credits like "ILLIT, HANA" or "LE SSERAFIM feat. ..."
+        primary = re.split(r",|&|\bfeat\.?\b|\bft\.?\b", artist_name, maxsplit=1, flags=re.I)[0].strip()
+        if not primary:
+            return None
+        results = self.search(primary, category="artists")
+        if not results:
+            return None
+        low = primary.lower()
+        for r in results:
+            if r.get("title", "").strip().lower() == low:
+                return r
+        return results[0]
 
     def get_radio_and_lyrics_id(self, video_id, playlist_id=None):
         """Fetch Up Next / Radio queue and lyrics browseId for a track."""
@@ -661,6 +756,7 @@ class InnerTubeClient:
             title = _runs_text(item.get("title", {})).strip()
             long_by = item.get("longBylineText", {}).get("runs", [])
             artist = ""
+            artist_id = ""
             album = ""
             album_id = ""
             for r in long_by:
@@ -674,7 +770,11 @@ class InnerTubeClient:
                     album = t
                     album_id = bid
                 elif pt == "MUSIC_PAGE_TYPE_ARTIST" or bid.startswith("UC"):
-                    artist = (artist + ", " + t) if artist else t
+                    if not artist:
+                        artist = t
+                        artist_id = bid
+                    else:
+                        artist += ", " + t
             if not artist:
                 artist = _runs_text(item.get("shortBylineText", {})).strip() or "Unknown Artist"
             dur = _runs_text(item.get("lengthText", {})).strip()
@@ -685,7 +785,7 @@ class InnerTubeClient:
                 "browseId": "",
                 "title": title or "Untitled",
                 "artist": artist,
-                "artistId": "",
+                "artistId": artist_id,
                 "album": album,
                 "albumId": album_id,
                 "subtitle": " • ".join(p for p in (artist, album) if p),
