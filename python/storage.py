@@ -99,34 +99,41 @@ class SailBeatStorage:
 
     # --- Offline / Cache file paths ---
 
-    def offline_path(self, video_id):
+    def offline_path(self, video_id, ext=".aac"):
         safe = "".join(c for c in video_id if c.isalnum() or c in "-_")
-        return self.offline_dir / f"{safe}.m4a"
+        return self.offline_dir / f"{safe}{ext}"
 
-    def cache_path(self, video_id):
+    def cache_path(self, video_id, ext=".aac"):
         safe = "".join(c for c in video_id if c.isalnum() or c in "-_")
-        return self.audio_cache_dir / f"{safe}.m4a"
+        return self.audio_cache_dir / f"{safe}{ext}"
 
     def find_local_audio(self, video_id):
-        for p in (self.offline_path(video_id), self.cache_path(video_id)):
-            if p.exists() and p.stat().st_size > 1024:
-                try:
-                    os.utime(p, None)
-                except OSError:
-                    pass
-                return p
+        for d in (self.offline_dir, self.audio_cache_dir):
+            for ext in (".aac", ".m4a"):
+                safe = "".join(c for c in video_id if c.isalnum() or c in "-_")
+                p = d / f"{safe}{ext}"
+                if p.exists() and p.stat().st_size > 1024:
+                    try:
+                        os.utime(p, None)
+                    except OSError:
+                        pass
+                    return p
         return None
 
     def is_offline(self, video_id):
-        p = self.offline_path(video_id)
-        return p.exists() and p.stat().st_size > 1024
+        safe = "".join(c for c in video_id if c.isalnum() or c in "-_")
+        for ext in (".aac", ".m4a"):
+            p = self.offline_dir / f"{safe}{ext}"
+            if p.exists() and p.stat().st_size > 1024:
+                return True
+        return False
 
     def enforce_cache_limit(self):
         limit_mb = int(self.get_setting("cache_limit_mb", "250"))
         limit_bytes = max(20, limit_mb) * 1024 * 1024
         files = []
         total = 0
-        for p in self.audio_cache_dir.glob("*.m4a"):
+        for p in list(self.audio_cache_dir.glob("*.aac")) + list(self.audio_cache_dir.glob("*.m4a")):
             try:
                 st = p.stat()
                 files.append((st.st_mtime, st.st_size, p))
@@ -143,8 +150,12 @@ class SailBeatStorage:
                 pass
 
     def cache_stats(self):
-        cache_bytes = sum(p.stat().st_size for p in self.audio_cache_dir.glob("*.m4a") if p.is_file())
-        offline_files = [p for p in self.offline_dir.glob("*.m4a") if p.is_file() and p.stat().st_size > 1024]
+        cache_files = list(self.audio_cache_dir.glob("*.aac")) + list(self.audio_cache_dir.glob("*.m4a"))
+        cache_bytes = sum(p.stat().st_size for p in cache_files if p.is_file())
+        offline_files = [
+            p for p in (list(self.offline_dir.glob("*.aac")) + list(self.offline_dir.glob("*.m4a")))
+            if p.is_file() and p.stat().st_size > 1024
+        ]
         offline_bytes = sum(p.stat().st_size for p in offline_files)
         return {
             "cacheMB": round(cache_bytes / (1024 * 1024), 1),
@@ -153,7 +164,7 @@ class SailBeatStorage:
         }
 
     def clear_cache(self):
-        for p in self.audio_cache_dir.glob("*.m4a"):
+        for p in list(self.audio_cache_dir.glob("*.aac")) + list(self.audio_cache_dir.glob("*.m4a")):
             try:
                 p.unlink()
             except OSError:
@@ -197,12 +208,13 @@ class SailBeatStorage:
         with self._lock:
             self._conn.execute("DELETE FROM favorites WHERE video_id = ?", (video_id,))
             self._conn.commit()
-        p = self.offline_path(video_id)
-        if p.exists():
-            try:
-                p.unlink()
-            except OSError:
-                pass
+        for ext in (".aac", ".m4a"):
+            p = self.offline_path(video_id, ext=ext)
+            if p.exists():
+                try:
+                    p.unlink()
+                except OSError:
+                    pass
 
     def get_favorites(self):
         with self._lock:

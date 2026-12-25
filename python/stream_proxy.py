@@ -1,10 +1,10 @@
-"""Local loopback HTTP Range proxy & background offline cacher for SailBeat.
+"""Local loopback HTTP HLS & Range proxy + background offline cacher for SailBeat.
 
-YouTube's IOS DASH CDN requires bounded byte-range requests (e.g. 512 KB chunks)
-and rejects HEAD or unbounded GET / `bytes=0-` with HTTP 403. This local proxy
-presents a clean, standard HTTP/1.1 Range-capable audio/mp4 endpoint to
-QtMultimedia/GStreamer while fetching remote audio in bounded chunks (or serving
-instantaneously from local cache/offline .m4a files).
+Endpoints served on 127.0.0.1:<port>:
+- GET /hls/<videoId>.m3u8        -> Rewritten VOD HLS playlist pointing to /seg/<videoId>/<idx>.aac
+- GET /seg/<videoId>/<idx>.aac   -> Proxies individual 7-second ADTS AAC HLS segment (HTTP 200, zero 1MB cap)
+- GET /stream/<videoId>          -> Serves cached/offline local .aac/.m4a with HTTP 206 Range seeking,
+                                    or proxies DASH audio in bounded 512 KB chunks as fallback.
 """
 import http.server
 import os
@@ -16,7 +16,22 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-CHUNK_BYTES = 512 * 1024  # 512 KB bounded Range requests (avoids YouTube 403)
+CHUNK_BYTES = 512 * 1024
+
+
+def _strip_id3v2(data: bytes) -> bytes:
+    """Strip leading ID3v2 header (e.g. HLS PRIV timestamp tag) to leave clean ADTS AAC frames."""
+    if len(data) >= 10 and data[:3] == b"ID3":
+        size = (
+            ((data[6] & 0x7F) << 21)
+            | ((data[7] & 0x7F) << 14)
+            | ((data[8] & 0x7F) << 7)
+            | (data[9] & 0x7F)
+        )
+        end = 10 + size
+        if end < len(data):
+            return data[end:]
+    return data
 
 
 class _ThreadingHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
@@ -40,7 +55,6 @@ class StreamProxyServer:
         return self._port
 
     def _fetch_bounded_chunk(self, info, start, end):
-        """Fetch an exact inclusive byte range [start, end] from GoogleVideo."""
         req = urllib.request.Request(
             info["url"],
             headers={
@@ -55,7 +69,6 @@ class StreamProxyServer:
         cl = int(info.get("contentLength") or 0)
         if cl > 0:
             return cl
-        # Probe total length via a tiny bounded Range request
         with self._fetch_bounded_chunk(info, 0, 1023) as resp:
             cr = resp.headers.get("Content-Range", "")
             m = re.search(r"/(\d+)$", cr)
@@ -78,25 +91,111 @@ class StreamProxyServer:
                 pass
 
             def do_HEAD(self):
-                self._serve(head_only=True)
+                self._route(head_only=True)
 
             def do_GET(self):
-                self._serve(head_only=False)
+                self._route(head_only=False)
 
-            def _serve(self, head_only=False):
-                m = re.match(r"^/stream/([A-Za-z0-9_-]{11})(?:\?.*)?$", self.path)
-                if not m:
-                    self.send_error(404, "Not found")
+            def _route(self, head_only=False):
+                # 1. Rewritten HLS playlist: /hls/<videoId>.m3u8
+                m_hls = re.match(r"^/hls/([A-Za-z0-9_-]{11})\.m3u8(?:\?.*)?$", self.path)
+                if m_hls:
+                    self._serve_hls_playlist(m_hls.group(1), head_only=head_only)
                     return
-                video_id = m.group(1)
 
-                # 1. Serve immediately from local offline or cache file if present
+                # 2. Individual HLS segment: /seg/<videoId>/<idx>.aac
+                m_seg = re.match(r"^/seg/([A-Za-z0-9_-]{11})/(\d+)\.aac(?:\?.*)?$", self.path)
+                if m_seg:
+                    self._serve_hls_segment(m_seg.group(1), int(m_seg.group(2)), head_only=head_only)
+                    return
+
+                # 3. Direct local file or DASH stream: /stream/<videoId>
+                m_st = re.match(r"^/stream/([A-Za-z0-9_-]{11})(?:\?.*)?$", self.path)
+                if m_st:
+                    self._serve_stream(m_st.group(1), head_only=head_only)
+                    return
+
+                self.send_error(404, "Not found")
+
+            def _serve_hls_playlist(self, video_id, head_only=False):
+                quality = proxy.storage.get_setting("quality", "high")
+                try:
+                    info = proxy.client.resolve_audio_stream(video_id, quality=quality)
+                except Exception as e:
+                    self.send_error(502, f"Resolve failed: {e}")
+                    return
+
+                if info.get("mode") != "hls" or not info.get("hlsPlaylist"):
+                    self.send_error(404, "No HLS playlist for track")
+                    return
+
+                if not head_only:
+                    proxy.cache_in_background(video_id, to_offline=False)
+
+                # Rewrite remote segment URLs to clean local loopback URLs
+                out_lines = []
+                seg_idx = 0
+                for line in info["hlsPlaylist"].splitlines():
+                    s = line.strip()
+                    if s.startswith("http"):
+                        out_lines.append(f"http://127.0.0.1:{proxy.port}/seg/{video_id}/{seg_idx}.aac")
+                        seg_idx += 1
+                    else:
+                        out_lines.append(line)
+                body = ("\n".join(out_lines) + "\n").encode("utf-8")
+
+                self.send_response(200)
+                self.send_header("Content-Type", "application/vnd.apple.mpegurl")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Connection", "close")
+                self.end_headers()
+                if not head_only:
+                    try:
+                        self.wfile.write(body)
+                    except (BrokenPipeError, ConnectionResetError):
+                        pass
+
+            def _serve_hls_segment(self, video_id, seg_idx, head_only=False):
+                quality = proxy.storage.get_setting("quality", "high")
+                try:
+                    info = proxy.client.resolve_audio_stream(video_id, quality=quality)
+                except Exception as e:
+                    self.send_error(502, str(e))
+                    return
+
+                segs = info.get("hlsSegments", [])
+                if seg_idx < 0 or seg_idx >= len(segs):
+                    self.send_error(404, "Segment out of range")
+                    return
+
+                req = urllib.request.Request(
+                    segs[seg_idx],
+                    headers={"User-Agent": info["userAgent"]},
+                    method="HEAD" if head_only else "GET",
+                )
+                try:
+                    with urllib.request.urlopen(req, timeout=15) as resp:
+                        data = b"" if head_only else resp.read()
+                        self.send_response(200)
+                        self.send_header("Content-Type", "audio/aac")
+                        self.send_header("Content-Length", str(len(data)) if not head_only else resp.headers.get("Content-Length", "0"))
+                        self.send_header("Connection", "close")
+                        self.end_headers()
+                        if not head_only:
+                            self.wfile.write(data)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+                except urllib.error.HTTPError as e:
+                    self.send_error(e.code, str(e.reason))
+                except Exception as e:
+                    self.send_error(502, str(e))
+
+            def _serve_stream(self, video_id, head_only=False):
                 local_path = proxy.storage.find_local_audio(video_id)
                 if local_path is not None:
                     self._serve_file(local_path, head_only=head_only)
                     return
 
-                # 2. Resolve InnerTube stream metadata
                 quality = proxy.storage.get_setting("quality", "high")
                 try:
                     info = proxy.client.resolve_audio_stream(video_id, quality=quality)
@@ -145,8 +244,9 @@ class StreamProxyServer:
                     return
 
                 length = end - start + 1
+                ctype = "audio/aac" if path.suffix.lower() == ".aac" else "audio/mp4"
                 self.send_response(status)
-                self.send_header("Content-Type", "audio/mp4")
+                self.send_header("Content-Type", ctype)
                 self.send_header("Accept-Ranges", "bytes")
                 self.send_header("Content-Length", str(length))
                 if status == 206:
@@ -190,31 +290,19 @@ class StreamProxyServer:
                     return
 
                 pos = start
-                retried = False
                 try:
                     while pos <= end:
                         chunk_end = min(pos + CHUNK_BYTES - 1, end)
-                        try:
-                            resp = proxy._fetch_bounded_chunk(info, pos, chunk_end)
-                        except urllib.error.HTTPError as e:
-                            if e.code == 403 and not retried:
-                                retried = True
-                                proxy.client._stream_cache.pop((video_id, quality), None)
-                                info = proxy.client.resolve_audio_stream(video_id, quality=quality)
-                                continue
-                            break
-                        try:
+                        with proxy._fetch_bounded_chunk(info, pos, chunk_end) as resp:
                             while True:
                                 buf = resp.read(65536)
                                 if not buf:
                                     break
                                 self.wfile.write(buf)
                                 pos += len(buf)
-                        finally:
-                            resp.close()
                         if pos <= chunk_end:
                             break
-                except (BrokenPipeError, ConnectionResetError):
+                except (BrokenPipeError, ConnectionResetError, urllib.error.HTTPError):
                     pass
 
         self._server = _ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -223,23 +311,27 @@ class StreamProxyServer:
         self._thread.start()
         return self._port
 
-    def stream_url(self, video_id):
+    def stream_url(self, video_id, use_hls=False):
         if self._port == 0:
             self.start()
+        if use_hls:
+            return f"http://127.0.0.1:{self._port}/hls/{video_id}.m3u8"
         return f"http://127.0.0.1:{self._port}/stream/{video_id}"
 
     def cache_in_background(self, video_id, to_offline=False):
-        dest = self.storage.offline_path(video_id) if to_offline else self.storage.cache_path(video_id)
-        if dest.exists() and dest.stat().st_size > 1024:
-            if to_offline and self.on_download_event:
+        if to_offline and self.storage.is_offline(video_id):
+            if self.on_download_event:
                 self.on_download_event(video_id, "done")
+            return
+        if not to_offline and self.storage.find_local_audio(video_id) is not None:
             return
 
         if to_offline:
-            cached = self.storage.cache_path(video_id)
-            if cached.exists() and cached.stat().st_size > 1024:
+            existing = self.storage.find_local_audio(video_id)
+            if existing is not None:
+                dest = self.storage.offline_path(video_id, ext=existing.suffix)
                 try:
-                    shutil.copy2(cached, dest)
+                    shutil.copy2(existing, dest)
                     if self.on_download_event:
                         self.on_download_event(video_id, "done")
                     return
@@ -253,38 +345,50 @@ class StreamProxyServer:
             self._active_downloads.add(key)
 
         def _worker():
-            tmp = dest.with_suffix(".part")
+            tmp = None
             try:
                 if to_offline and self.on_download_event:
                     self.on_download_event(video_id, "downloading")
                 quality = self.storage.get_setting("quality", "high")
                 info = self.client.resolve_audio_stream(video_id, quality=quality)
-                total = self._probe_content_length(info)
-                if total <= 0:
-                    raise RuntimeError("Unknown stream length")
 
-                pos = 0
-                with open(tmp, "wb") as out:
-                    while pos < total:
-                        chunk_end = min(pos + CHUNK_BYTES - 1, total - 1)
-                        with self._fetch_bounded_chunk(info, pos, chunk_end) as resp:
-                            while True:
-                                buf = resp.read(65536)
-                                if not buf:
-                                    break
-                                out.write(buf)
-                                pos += len(buf)
+                if info.get("mode") == "hls":
+                    dest = self.storage.offline_path(video_id, ".aac") if to_offline else self.storage.cache_path(video_id, ".aac")
+                    tmp = dest.with_suffix(".part")
+                    ua = info["userAgent"]
+                    with open(tmp, "wb") as out:
+                        for seg_url in info["hlsSegments"]:
+                            req = urllib.request.Request(seg_url, headers={"User-Agent": ua})
+                            with urllib.request.urlopen(req, timeout=15) as r:
+                                out.write(_strip_id3v2(r.read()))
+                else:
+                    dest = self.storage.offline_path(video_id, ".m4a") if to_offline else self.storage.cache_path(video_id, ".m4a")
+                    tmp = dest.with_suffix(".part")
+                    total = self._probe_content_length(info)
+                    if total <= 0:
+                        raise RuntimeError("Unknown stream length")
+                    pos = 0
+                    with open(tmp, "wb") as out:
+                        while pos < total:
+                            chunk_end = min(pos + CHUNK_BYTES - 1, total - 1)
+                            with self._fetch_bounded_chunk(info, pos, chunk_end) as resp:
+                                while True:
+                                    buf = resp.read(65536)
+                                    if not buf:
+                                        break
+                                    out.write(buf)
+                                    pos += len(buf)
 
-                if tmp.exists() and tmp.stat().st_size >= total:
+                if tmp and tmp.exists() and tmp.stat().st_size > 4096:
                     tmp.replace(dest)
                     if not to_offline:
                         self.storage.enforce_cache_limit()
                     if to_offline and self.on_download_event:
                         self.on_download_event(video_id, "done")
                 else:
-                    raise RuntimeError("Incomplete audio download")
+                    raise RuntimeError("Empty audio download")
             except Exception:
-                if tmp.exists():
+                if tmp and tmp.exists():
                     try:
                         tmp.unlink()
                     except OSError:

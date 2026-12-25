@@ -182,8 +182,8 @@ class InnerTubeClient:
         if headers:
             hdrs.update(headers)
         req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), headers=hdrs)
-        opener = self._opener if use_opener else urllib.request
-        with opener.open(req, timeout=timeout) as resp:
+        open_fn = self._opener.open if use_opener else urllib.request.urlopen
+        with open_fn(req, timeout=timeout) as resp:
             return json.loads(resp.read().decode("utf-8"))
 
     def _web_context(self):
@@ -634,29 +634,80 @@ class InnerTubeClient:
 
         return {"tracks": tracks, "lyricsId": lyrics_id}
 
-    def get_lyrics(self, video_id):
-        """Fetch track lyrics text & source."""
-        info = self.get_radio_and_lyrics_id(video_id)
-        lyrics_id = info.get("lyricsId", "")
-        if not lyrics_id:
-            return {"lyrics": "", "source": "", "available": False}
-        data = self._post(
-            "music.youtube.com",
-            "browse",
-            {"context": self._web_context(), "browseId": lyrics_id},
-        )
-        for shelf in _walk(data, "musicDescriptionShelfRenderer"):
-            text = _runs_text(shelf.get("description", {})).strip()
-            footer = _runs_text(shelf.get("footer", {})).strip()
-            if text:
-                return {"lyrics": text, "source": footer, "available": True}
+    def get_lyrics(self, video_id, title="", artist=""):
+        """Fetch track lyrics from YouTube Music, with LRCLIB fallback."""
+        try:
+            info = self.get_radio_and_lyrics_id(video_id)
+            lyrics_id = info.get("lyricsId", "")
+            if lyrics_id:
+                data = self._post(
+                    "music.youtube.com",
+                    "browse",
+                    {"context": self._web_context(), "browseId": lyrics_id},
+                )
+                for shelf in _walk(data, "musicDescriptionShelfRenderer"):
+                    text = _runs_text(shelf.get("description", {})).strip()
+                    footer = _runs_text(shelf.get("footer", {})).strip()
+                    if text:
+                        return {"lyrics": text, "source": footer, "available": True}
+        except Exception:
+            pass
+
+        # Fallback to LRCLIB (free open lyrics API) when YouTube Music lacks a lyrics tab
+        if title:
+            try:
+                qs = urllib.parse.urlencode({"track_name": title, "artist_name": artist or ""})
+                req = urllib.request.Request(
+                    f"https://lrclib.net/api/get?{qs}",
+                    headers={"User-Agent": "SailBeat/1.0 (https://github.com/GLaDOS0808/sailbeat)"},
+                )
+                with urllib.request.urlopen(req, timeout=8) as resp:
+                    lrc = json.loads(resp.read().decode("utf-8"))
+                plain = (lrc.get("plainLyrics") or "").strip()
+                if not plain and lrc.get("syncedLyrics"):
+                    plain = re.sub(r"^\[\d+:\d+(?:\.\d+)?\]\s*", "", lrc["syncedLyrics"], flags=re.M).strip()
+                if plain:
+                    return {"lyrics": plain, "source": "Source: LRCLIB", "available": True}
+            except Exception:
+                pass
         return {"lyrics": "", "source": "", "available": False}
 
-    def resolve_audio_stream(self, video_id, quality="high"):
-        """Resolve a direct playable audio/mp4 URL for `video_id`.
+    def _parse_hls_audio(self, hls_url, ua, quality="high"):
+        """Fetch VISIONOS HLS master playlist and return selected audio VOD playlist + segments."""
+        req = urllib.request.Request(hls_url, headers={"User-Agent": ua})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            master = r.read().decode("utf-8", "replace")
+        variants = []
+        for line in master.splitlines():
+            if line.startswith("#EXT-X-MEDIA:") and "TYPE=AUDIO" in line:
+                um = re.search(r'URI="([^"]+)"', line)
+                gm = re.search(r'GROUP-ID="([^"]+)"', line)
+                if um:
+                    gid = gm.group(1) if gm else ""
+                    # 234 = 128k AAC, 233 = 48k HE-AAC
+                    rank = int(gid) if gid.isdigit() else 0
+                    variants.append((rank, gid, um.group(1)))
+        if not variants:
+            return None
+        variants.sort(key=lambda x: x[0])
+        chosen = variants[0] if quality == "low" else variants[-1]
+        pl_url = chosen[2]
+        req2 = urllib.request.Request(pl_url, headers={"User-Agent": ua})
+        with urllib.request.urlopen(req2, timeout=10) as r2:
+            pl_text = r2.read().decode("utf-8", "replace")
+        segments = [l.strip() for l in pl_text.splitlines() if l.strip().startswith("http")]
+        if not segments:
+            return None
+        return {
+            "hlsPlaylist": pl_text,
+            "hlsSegments": segments,
+            "hlsGroupId": chosen[1],
+        }
 
-        quality: 'high' prefers itag 140 (~128kbps AAC), 'low' prefers itag 139 (~48kbps HE-AAC).
-        Returns dict: {url, mimeType, contentLength, bitrate, userAgent, durationSec, title, artist}
+    def resolve_audio_stream(self, video_id, quality="high"):
+        """Resolve a playable audio stream (preferring VISIONOS VOD HLS, falling back to DASH).
+
+        quality: 'high' prefers 128kbps AAC (HLS 234 / itag 140), 'low' prefers 48kbps HE-AAC (HLS 233 / itag 139).
         """
         cache_key = (video_id, quality)
         now = time.time()
@@ -710,7 +761,35 @@ class InnerTubeClient:
                 last_err = f"{cname}: {status} ({pr.get('playabilityStatus', {}).get('reason', '')})"
                 continue
 
-            fmts = pr.get("streamingData", {}).get("adaptiveFormats", [])
+            sd = pr.get("streamingData", {})
+            vd_info = pr.get("videoDetails", {})
+            dur_sec = int(vd_info.get("lengthSeconds") or 0)
+
+            # 1. Prefer HLS VOD audio playlist (zero 1MB cap, native GStreamer hlsdemux seeking!)
+            hls_url = sd.get("hlsManifestUrl", "")
+            if hls_url:
+                try:
+                    hls_data = self._parse_hls_audio(hls_url, ua, quality=quality)
+                    if hls_data:
+                        info = {
+                            "mode": "hls",
+                            "hlsPlaylist": hls_data["hlsPlaylist"],
+                            "hlsSegments": hls_data["hlsSegments"],
+                            "hlsGroupId": hls_data["hlsGroupId"],
+                            "userAgent": ua,
+                            "mimeType": "audio/aac",
+                            "durationSec": dur_sec,
+                            "duration": _format_duration(dur_sec),
+                            "title": vd_info.get("title", ""),
+                            "artist": vd_info.get("author", ""),
+                        }
+                        self._stream_cache[cache_key] = (now + 2700, info)
+                        return info
+                except Exception as e:
+                    last_err = f"{cname} HLS: {e}"
+
+            # 2. Fallback to direct DASH adaptiveFormats
+            fmts = sd.get("adaptiveFormats", [])
             mp4_audio = [
                 f for f in fmts
                 if f.get("mimeType", "").startswith("audio/mp4") and f.get("url")
@@ -730,9 +809,8 @@ class InnerTubeClient:
                 candidates.sort(key=lambda f: f.get("bitrate", 0), reverse=True)
 
             chosen = candidates[0]
-            vd = pr.get("videoDetails", {})
-            dur_sec = int(vd.get("lengthSeconds") or 0)
             info = {
+                "mode": "dash",
                 "url": chosen["url"],
                 "itag": chosen.get("itag", 0),
                 "mimeType": chosen.get("mimeType", "audio/mp4").split(";")[0],
@@ -741,10 +819,9 @@ class InnerTubeClient:
                 "userAgent": ua,
                 "durationSec": dur_sec,
                 "duration": _format_duration(dur_sec),
-                "title": vd.get("title", ""),
-                "artist": vd.get("author", ""),
+                "title": vd_info.get("title", ""),
+                "artist": vd_info.get("author", ""),
             }
-            # Cache resolved stream URL for 45 minutes (GoogleVideo URLs last ~6 hours)
             self._stream_cache[cache_key] = (now + 2700, info)
             return info
 

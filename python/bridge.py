@@ -94,13 +94,15 @@ def prepare_playback(track):
     _storage.record_play(track)
     is_local = _storage.find_local_audio(vid) is not None
     duration_sec = int(track.get("durationSec") or 0)
+    use_hls = False
     if not is_local:
         quality = _storage.get_setting("quality", "high")
         info = _client.resolve_audio_stream(vid, quality=quality)
         if not duration_sec and info.get("durationSec"):
             duration_sec = info["durationSec"]
+        use_hls = info.get("mode") == "hls"
     return {
-        "streamUrl": _proxy.stream_url(vid),
+        "streamUrl": _proxy.stream_url(vid, use_hls=use_hls),
         "videoId": vid,
         "durationSec": duration_sec,
         "isLocal": is_local,
@@ -116,9 +118,9 @@ def get_radio(video_id):
     return tracks
 
 
-def get_lyrics(video_id):
+def get_lyrics(video_id, title="", artist=""):
     _ensure()
-    return _client.get_lyrics(video_id)
+    return _client.get_lyrics(video_id, title=title, artist=artist)
 
 
 def toggle_favorite(track):

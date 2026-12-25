@@ -20,7 +20,7 @@ Page {
         lyricsText = ""
         lyricsSource = ""
         loadingLyrics = true
-        py.call("bridge.get_lyrics", [app.currentTrack.videoId], function(res) {
+        py.call("bridge.get_lyrics", [app.currentTrack.videoId, app.currentTrack.title || "", app.currentTrack.artist || ""], function(res) {
             if (!app.currentTrack || app.currentTrack.videoId !== lyricsVideoId) return
             lyricsText = (res && res.available) ? res.lyrics : "Lyrics unavailable for this track."
             lyricsSource = (res && res.source) ? res.source : ""
