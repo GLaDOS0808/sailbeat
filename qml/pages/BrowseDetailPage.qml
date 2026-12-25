@@ -13,6 +13,7 @@ Page {
     property string initialKind: "album"
 
     property bool loading: true
+    property bool descriptionExpanded: false
     property var detail: ({
         "title": initialTitle,
         "subtitle": "",
@@ -24,6 +25,7 @@ Page {
 
     function loadDetail() {
         loading = true
+        descriptionExpanded = false
         py.call("bridge.get_browse_detail", [browseId], function(res) {
             if (res) detail = res
             loading = false
@@ -125,17 +127,6 @@ Page {
                         visible: text !== ""
                     }
 
-                    Label {
-                        width: parent.width
-                        text: page.detail.description || ""
-                        font.pixelSize: Theme.fontSizeExtraSmall
-                        color: Theme.secondaryHighlightColor
-                        wrapMode: Text.Wrap
-                        maximumLineCount: 3
-                        elide: Text.ElideRight
-                        visible: text !== ""
-                    }
-
                     Row {
                         spacing: Theme.paddingMedium
                         visible: (page.detail.tracks || []).length > 0
@@ -150,6 +141,44 @@ Page {
                             text: "Shuffle"
                             onClicked: page.playAll(true)
                         }
+                    }
+                }
+            }
+
+            // Expandable Artist / Album / Playlist Description
+            BackgroundItem {
+                id: descItem
+                width: parent.width
+                visible: (page.detail.description || "") !== ""
+                height: descCol.height + 2 * Theme.paddingSmall
+                enabled: descLabel.truncated || page.descriptionExpanded
+                onClicked: page.descriptionExpanded = !page.descriptionExpanded
+
+                Column {
+                    id: descCol
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.leftMargin: Theme.horizontalPageMargin
+                    anchors.rightMargin: Theme.horizontalPageMargin
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: Theme.paddingSmall / 2
+
+                    Label {
+                        id: descLabel
+                        width: parent.width
+                        text: page.detail.description || ""
+                        font.pixelSize: Theme.fontSizeExtraSmall
+                        color: descItem.highlighted ? Theme.highlightColor : Theme.secondaryColor
+                        wrapMode: Text.Wrap
+                        maximumLineCount: page.descriptionExpanded ? 1000 : 3
+                        elide: page.descriptionExpanded ? Text.ElideNone : Text.ElideRight
+                    }
+
+                    Label {
+                        visible: descLabel.truncated || page.descriptionExpanded
+                        text: page.descriptionExpanded ? "Show less" : "Show more"
+                        font.pixelSize: Theme.fontSizeExtraSmall
+                        color: Theme.highlightColor
                     }
                 }
             }

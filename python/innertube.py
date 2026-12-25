@@ -567,7 +567,15 @@ class InnerTubeClient:
                 sub1 = _runs_text(hdr.get("subtitle", {})).strip()
                 sub2 = _runs_text(hdr.get("secondSubtitle", {})).strip()
                 strap = _runs_text(hdr.get("straplineTextOne", {})).strip()
-                subtitle = " • ".join(p for p in (strap, sub1, sub2) if p) or subtitle
+                monthly = _runs_text(hdr.get("monthlyListenerCount", {})).strip()
+                sub_cnt = _runs_text(
+                    hdr.get("subscriptionButton", {})
+                    .get("subscribeButtonRenderer", {})
+                    .get("subscriberCountText", {})
+                ).strip()
+                if sub_cnt and "sub" not in sub_cnt.lower():
+                    sub_cnt = sub_cnt + " subscribers"
+                subtitle = " • ".join(p for p in (strap, sub1, sub2, monthly, sub_cnt) if p) or subtitle
                 desc_obj = hdr.get("description", {})
                 if "musicDescriptionShelfRenderer" in desc_obj:
                     description = _runs_text(desc_obj["musicDescriptionShelfRenderer"].get("description", {})).strip()
@@ -577,6 +585,13 @@ class InnerTubeClient:
                 break
             if title:
                 break
+
+        if not description:
+            for ds in _walk(data, "musicDescriptionShelfRenderer"):
+                txt = _runs_text(ds.get("description", {})).strip()
+                if txt:
+                    description = txt
+                    break
 
         tracks = []
         seen_vids = set()
@@ -618,7 +633,7 @@ class InnerTubeClient:
             "kind": kind,
             "title": title or "Details",
             "subtitle": subtitle,
-            "description": description[:400],
+            "description": description,
             "thumb": thumb,
             "tracks": tracks,
             "shelves": shelves,
