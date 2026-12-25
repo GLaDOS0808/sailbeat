@@ -1,10 +1,22 @@
 """SQLite persistence layer for SailBeat (favorites, offline paths, history, queue, settings)."""
 import json
 import os
+import re
 import sqlite3
 import threading
 import time
 from pathlib import Path
+
+
+def _upgrade_thumb(url):
+    if not url:
+        return ""
+    if "googleusercontent.com" in url or "ggpht.com" in url:
+        if "=w" in url:
+            return re.sub(r"=w\d+-h\d+[^&]*", "=w720-h720-l90-rj", url)
+        if re.search(r"=s\d+", url):
+            return re.sub(r"=s\d+[^&]*", "=w720-h720-l90-rj", url)
+    return url
 
 
 def _data_dir():
@@ -93,8 +105,8 @@ class SailBeatStorage:
             "subtitle": " • ".join(p for p in (row["artist"], row["album"]) if p),
             "duration": row["duration"],
             "durationSec": row["duration_sec"],
-            "thumb": row["thumb"],
-            "isOffline": offline_path.exists() and offline_path.stat().st_size > 1024,
+            "thumb": _upgrade_thumb(row["thumb"]),
+            "isOffline": self.is_offline(vid),
         }
 
     # --- Offline / Cache file paths ---
@@ -289,6 +301,10 @@ class SailBeatStorage:
             if not row:
                 return {"queue": [], "index": -1}
             try:
-                return json.loads(row["value"])
+                data = json.loads(row["value"])
+                for item in data.get("queue", []):
+                    if isinstance(item, dict) and item.get("thumb"):
+                        item["thumb"] = _upgrade_thumb(item["thumb"])
+                return data
             except Exception:
                 return {"queue": [], "index": -1}

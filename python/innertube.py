@@ -75,7 +75,22 @@ def _runs_text(obj):
     return "".join(r.get("text", "") for r in obj.get("runs", []) if isinstance(r, dict))
 
 
-def _best_thumb(obj, target_size=544):
+def upgrade_thumb_url(url, target_size=720):
+    if not url:
+        return ""
+    if url.startswith("//"):
+        url = "https:" + url
+    if "googleusercontent.com" in url or "ggpht.com" in url:
+        if "=w" in url:
+            url = re.sub(r"=w\d+-h\d+[^&]*", f"=w{target_size}-h{target_size}-l90-rj", url)
+        elif re.search(r"=s\d+", url):
+            url = re.sub(r"=s\d+[^&]*", f"=w{target_size}-h{target_size}-l90-rj", url)
+    elif "i.ytimg.com/vi/" in url:
+        url = re.sub(r"/(default|mqdefault|hqdefault)\.jpg", "/sddefault.jpg", url)
+    return url
+
+
+def _best_thumb(obj, target_size=720):
     thumbs = None
     if isinstance(obj, list):
         thumbs = obj
@@ -88,13 +103,9 @@ def _best_thumb(obj, target_size=544):
             thumbs = obj["thumbnail"].get("thumbnails")
     if not thumbs:
         return ""
-    url = thumbs[-1].get("url", "")
-    # Upgrade lh3.googleusercontent.com square cover thumbnails cleanly
-    if "lh3.googleusercontent.com" in url and "=w" in url:
-        url = re.sub(r"=w\d+-h\d+[^&]*", f"=w{target_size}-h{target_size}-l90-rj", url)
-    elif url.startswith("//"):
-        url = "https:" + url
-    return url
+    # Pick the largest thumbnail available before upgrading size params
+    best = max(thumbs, key=lambda t: int(t.get("width") or 0) * int(t.get("height") or 0))
+    return upgrade_thumb_url(best.get("url", ""), target_size=target_size)
 
 
 def _parse_duration_sec(text):
@@ -451,18 +462,31 @@ class InnerTubeClient:
                 key = (kind, vid or bid)
                 if key not in seen:
                     seen.add(key)
+                    # Parse subtitle parts cleanly (e.g. "Song • TUIDE • 2:20")
+                    raw_parts = [p.strip() for p in re.split(r"[•·]", subtitle) if p.strip()]
+                    card_dur = ""
+                    card_artist = ""
+                    for p in raw_parts:
+                        if re.match(r"^(?:\d+:)?\d+:\d+$", p):
+                            card_dur = p
+                        elif p.lower() in ("song", "video", "album", "ep", "single", "artist", "playlist", "podcast"):
+                            continue
+                        elif re.search(r"\b(plays|views|subscribers|monthly)\b", p, re.I):
+                            continue
+                        elif not card_artist:
+                            card_artist = p
                     results.append({
                         "kind": kind,
                         "videoId": vid,
                         "browseId": bid,
                         "title": title,
-                        "artist": title if kind == "artist" else subtitle.split("•")[-1].strip(),
+                        "artist": title if kind == "artist" else (card_artist or "Unknown Artist"),
                         "artistId": bid if kind == "artist" else "",
                         "album": title if kind == "album" else "",
                         "albumId": bid if kind == "album" else "",
-                        "subtitle": subtitle,
-                        "duration": "",
-                        "durationSec": 0,
+                        "subtitle": card_artist or subtitle,
+                        "duration": card_dur,
+                        "durationSec": _parse_duration_sec(card_dur),
                         "thumb": thumb,
                     })
 
