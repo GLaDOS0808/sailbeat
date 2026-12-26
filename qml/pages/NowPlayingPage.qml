@@ -83,12 +83,12 @@ Page {
     }
 
     // Subtle faded artwork ambience backdrop
+    // Note: opacity MUST be on OpacityRampEffect itself (ShaderEffectSource captures sourceItem at opacity 1.0)
     Image {
         id: npBackdrop
         anchors.fill: parent
         source: app.currentTrack ? (app.currentTrack.thumb || "") : ""
         fillMode: Image.PreserveAspectCrop
-        opacity: 0.16
         asynchronous: true
     }
 
@@ -96,7 +96,8 @@ Page {
         sourceItem: npBackdrop
         direction: OpacityRamp.TopToBottom
         slope: 1.4
-        offset: 0.35
+        offset: 0.25
+        opacity: 0.12
     }
 
     SilicaFlickable {
@@ -253,9 +254,9 @@ Page {
                             onClicked: app.openArtist(app.currentTrack.artistId || "", app.currentTrack.artist || "", "")
 
                             Row {
+                                id: artistRow
                                 anchors.verticalCenter: parent.verticalCenter
-                                anchors.left: page.isLandscape ? parent.left : undefined
-                                anchors.horizontalCenter: page.isLandscape ? undefined : parent.horizontalCenter
+                                x: page.isLandscape ? 0 : Math.round((parent.width - width) / 2)
                                 spacing: Theme.paddingSmall
 
                                 Label {
@@ -355,80 +356,127 @@ Page {
                         }
                     }
 
-                    // Main Transport Controls
-                    Row {
+                    // Evenly aligned 5-column transport & secondary icon rows
+                    Column {
+                        width: Math.min(parent.width, Theme.itemSizeHuge * 4.2)
                         anchors.horizontalCenter: parent.horizontalCenter
-                        spacing: Theme.paddingLarge
+                        spacing: Theme.paddingSmall
 
-                        IconButton {
-                            anchors.verticalCenter: parent.verticalCenter
-                            icon.source: "image://theme/icon-m-shuffle"
-                            highlighted: app.shuffleMode
-                            icon.color: app.shuffleMode ? Theme.highlightColor : Theme.primaryColor
-                            onClicked: {
-                                app.shuffleMode = !app.shuffleMode
-                                app.syncMpris()
-                            }
-                        }
+                        Row {
+                            id: transportRow
+                            width: parent.width
+                            height: Theme.itemSizeLarge
 
-                        IconButton {
-                            anchors.verticalCenter: parent.verticalCenter
-                            icon.source: "image://theme/icon-m-previous"
-                            onClicked: app.playPrevious()
-                        }
-
-                        IconButton {
-                            anchors.verticalCenter: parent.verticalCenter
-                            icon.source: app.isPlaying ? "image://theme/icon-l-pause" : "image://theme/icon-l-play"
-                            onClicked: app.togglePlayPause()
-                        }
-
-                        IconButton {
-                            anchors.verticalCenter: parent.verticalCenter
-                            icon.source: "image://theme/icon-m-next"
-                            onClicked: app.playNext()
-                        }
-
-                        IconButton {
-                            anchors.verticalCenter: parent.verticalCenter
-                            icon.source: app.repeatMode === 2 ? "image://theme/icon-m-repeat-single" : "image://theme/icon-m-repeat"
-                            highlighted: app.repeatMode > 0
-                            icon.color: app.repeatMode > 0 ? Theme.highlightColor : Theme.primaryColor
-                            onClicked: app.cycleRepeat()
-                        }
-                    }
-
-                    // Pure Silica Icon Action Row (Favorite, Lyrics, Attached Up Next Queue)
-                    Row {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        spacing: Theme.paddingLarge * 2
-
-                        IconButton {
-                            icon.source: (app.currentTrack && app.isFavorite(app.currentTrack.videoId))
-                                ? "image://theme/icon-m-favorite-selected"
-                                : "image://theme/icon-m-favorite"
-                            icon.color: (app.currentTrack && app.isFavorite(app.currentTrack.videoId))
-                                ? Theme.highlightColor
-                                : Theme.primaryColor
-                            onClicked: app.toggleFavorite(app.currentTrack)
-                        }
-
-                        IconButton {
-                            icon.source: "image://theme/icon-m-document"
-                            highlighted: page.showLyrics
-                            icon.color: page.showLyrics ? Theme.highlightColor : Theme.primaryColor
-                            onClicked: page.toggleLyrics()
-                        }
-
-                        IconButton {
-                            icon.source: "image://theme/icon-m-media-playlists"
-                            onClicked: {
-                                if (pageStack.nextPage(page) && pageStack.nextPage(page).objectName === "QueuePage") {
-                                    pageStack.navigateForward()
-                                } else {
-                                    pageStack.push(Qt.resolvedUrl("QueuePage.qml"))
+                            Item {
+                                width: transportRow.width / 5
+                                height: parent.height
+                                IconButton {
+                                    anchors.centerIn: parent
+                                    icon.source: "image://theme/icon-m-shuffle"
+                                    highlighted: app.shuffleMode
+                                    icon.color: app.shuffleMode ? Theme.highlightColor : Theme.primaryColor
+                                    onClicked: {
+                                        app.shuffleMode = !app.shuffleMode
+                                        app.syncMpris()
+                                    }
                                 }
                             }
+
+                            Item {
+                                width: transportRow.width / 5
+                                height: parent.height
+                                IconButton {
+                                    anchors.centerIn: parent
+                                    icon.source: "image://theme/icon-m-previous"
+                                    onClicked: app.playPrevious()
+                                }
+                            }
+
+                            Item {
+                                width: transportRow.width / 5
+                                height: parent.height
+                                IconButton {
+                                    anchors.centerIn: parent
+                                    icon.source: app.isPlaying ? "image://theme/icon-l-pause" : "image://theme/icon-l-play"
+                                    onClicked: app.togglePlayPause()
+                                }
+                            }
+
+                            Item {
+                                width: transportRow.width / 5
+                                height: parent.height
+                                IconButton {
+                                    anchors.centerIn: parent
+                                    icon.source: "image://theme/icon-m-next"
+                                    onClicked: app.playNext()
+                                }
+                            }
+
+                            Item {
+                                width: transportRow.width / 5
+                                height: parent.height
+                                IconButton {
+                                    anchors.centerIn: parent
+                                    icon.source: app.repeatMode === 2 ? "image://theme/icon-m-repeat-single" : "image://theme/icon-m-repeat"
+                                    highlighted: app.repeatMode > 0
+                                    icon.color: app.repeatMode > 0 ? Theme.highlightColor : Theme.primaryColor
+                                    onClicked: app.cycleRepeat()
+                                }
+                            }
+                        }
+
+                        // Secondary Row aligned directly beneath Previous / Play / Next
+                        Row {
+                            id: actionsRow
+                            width: parent.width
+                            height: Theme.itemSizeMedium
+
+                            Item { width: actionsRow.width / 5; height: 1 }
+
+                            Item {
+                                width: actionsRow.width / 5
+                                height: parent.height
+                                IconButton {
+                                    anchors.centerIn: parent
+                                    icon.source: (app.currentTrack && app.isFavorite(app.currentTrack.videoId))
+                                        ? "image://theme/icon-m-favorite-selected"
+                                        : "image://theme/icon-m-favorite"
+                                    icon.color: (app.currentTrack && app.isFavorite(app.currentTrack.videoId))
+                                        ? Theme.highlightColor
+                                        : Theme.primaryColor
+                                    onClicked: app.toggleFavorite(app.currentTrack)
+                                }
+                            }
+
+                            Item {
+                                width: actionsRow.width / 5
+                                height: parent.height
+                                IconButton {
+                                    anchors.centerIn: parent
+                                    icon.source: "image://theme/icon-m-note"
+                                    highlighted: page.showLyrics
+                                    icon.color: page.showLyrics ? Theme.highlightColor : Theme.primaryColor
+                                    onClicked: page.toggleLyrics()
+                                }
+                            }
+
+                            Item {
+                                width: actionsRow.width / 5
+                                height: parent.height
+                                IconButton {
+                                    anchors.centerIn: parent
+                                    icon.source: "image://theme/icon-m-menu"
+                                    onClicked: {
+                                        if (pageStack.nextPage(page) && pageStack.nextPage(page).objectName === "QueuePage") {
+                                            pageStack.navigateForward()
+                                        } else {
+                                            pageStack.push(Qt.resolvedUrl("QueuePage.qml"))
+                                        }
+                                    }
+                                }
+                            }
+
+                            Item { width: actionsRow.width / 5; height: 1 }
                         }
                     }
                 }

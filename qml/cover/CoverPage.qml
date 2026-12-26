@@ -21,7 +21,6 @@ CoverBackground {
             anchors.fill: parent
             source: app.currentTrack ? (app.currentTrack.thumb || "") : ""
             fillMode: Image.PreserveAspectCrop
-            opacity: 0.28
             asynchronous: true
         }
 
@@ -30,6 +29,7 @@ CoverBackground {
             direction: OpacityRamp.TopToBottom
             slope: 1.5
             offset: 0.35
+            opacity: 0.22
         }
 
         Column {

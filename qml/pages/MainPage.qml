@@ -153,7 +153,7 @@ Page {
 
                     Icon {
                         anchors.verticalCenter: parent.verticalCenter
-                        source: "image://theme/icon-m-media-playlists"
+                        source: "image://theme/icon-m-menu"
                         color: queueRow.highlighted ? Theme.highlightColor : Theme.primaryColor
                     }
 
