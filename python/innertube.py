@@ -147,10 +147,10 @@ def _walk(node, key):
 
 
 def _has_explicit_badge(obj):
-    """Return True if the item's own badges/subtitleBadges include MUSIC_EXPLICIT_BADGE."""
+    """Return True if the item's own badge fields include MUSIC_EXPLICIT_BADGE."""
     if not isinstance(obj, dict):
         return False
-    for field in ("badges", "subtitleBadges"):
+    for field in ("badges", "badge", "subtitleBadges", "subtitleBadge"):
         for badge in _walk(obj.get(field, []), "musicInlineBadgeRenderer"):
             if badge.get("icon", {}).get("iconType") == "MUSIC_EXPLICIT_BADGE":
                 return True
@@ -696,6 +696,12 @@ class InnerTubeClient:
                             parsed["artist"] = artist or subtitle.split("•")[0].strip()
                         seen_vids.add(parsed["videoId"])
                         tracks.append(parsed)
+
+        if kind == "album" and not is_explicit and any(t.get("isExplicit") for t in tracks):
+            is_explicit = True
+        if kind == "album" and is_explicit:
+            for t in tracks:
+                t["albumExplicit"] = True
 
         if kind == "album" and not artist_id:
             for t in tracks:

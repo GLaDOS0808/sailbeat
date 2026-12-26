@@ -510,15 +510,30 @@ Page {
                                 "kind": "album"
                             })
 
-                            Label {
+                            Row {
+                                id: albumRow
                                 anchors.verticalCenter: parent.verticalCenter
-                                width: parent.width
-                                text: (app.currentTrack && app.currentTrack.album) ? app.currentTrack.album : ""
-                                font.pixelSize: Theme.fontSizeSmall
-                                color: albumLink.highlighted ? Theme.highlightColor : Theme.secondaryColor
-                                maximumLineCount: 1
-                                elide: Text.ElideRight
-                                horizontalAlignment: page.isLandscape ? Text.AlignLeft : Text.AlignHCenter
+                                x: page.isLandscape ? 0 : Math.round((parent.width - width) / 2)
+                                spacing: Theme.paddingSmall
+
+                                Label {
+                                    id: albumLbl
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: Math.min(implicitWidth, albumLink.width - (albumExplicit.visible ? albumExplicit.width + Theme.paddingSmall : 0))
+                                    text: (app.currentTrack && app.currentTrack.album) ? app.currentTrack.album : ""
+                                    font.pixelSize: Theme.fontSizeSmall
+                                    color: albumLink.highlighted ? Theme.highlightColor : Theme.secondaryColor
+                                    maximumLineCount: 1
+                                    elide: Text.ElideRight
+                                }
+
+                                ExplicitBadge {
+                                    id: albumExplicit
+                                    visible: !!(app.currentTrack && (app.currentTrack.albumExplicit || app.currentTrack.isExplicit))
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    highlighted: albumLink.highlighted
+                                    badgeSize: Math.round(Theme.fontSizeExtraSmall * 0.92)
+                                }
                             }
                         }
                     }

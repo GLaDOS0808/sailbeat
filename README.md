@@ -39,13 +39,13 @@
 Download the latest universal `noarch` RPM from [**GitHub Releases**](https://github.com/GLaDOS0808/sailbeat/releases):
 
 ```bash
-devel-su zypper in harbour-sailbeat-1.1.5-1.noarch.rpm
+devel-su zypper in harbour-sailbeat-1.1.6-1.noarch.rpm
 ```
 
 Or via `pkcon`:
 
 ```bash
-pkcon install-local harbour-sailbeat-1.1.5-1.noarch.rpm
+pkcon install-local harbour-sailbeat-1.1.6-1.noarch.rpm
 ```
 
 ### Requirements

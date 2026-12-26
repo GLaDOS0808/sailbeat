@@ -1,5 +1,6 @@
 import QtQuick 2.6
 import Sailfish.Silica 1.0
+import "../components"
 
 Page {
     id: page
@@ -58,14 +59,33 @@ Page {
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 4
 
-                    Label {
+                    TextMetrics {
+                        id: iaTitleMetrics
+                        font: iaTitleLbl.font
+                        text: iaTitleLbl.text
+                    }
+
+                    Row {
                         width: parent.width
-                        text: (page.itemData && page.itemData.title) ? page.itemData.title : ""
-                        font.pixelSize: Theme.fontSizeLarge
-                        color: Theme.primaryColor
-                        wrapMode: Text.Wrap
-                        maximumLineCount: 2
-                        elide: Text.ElideRight
+                        spacing: Theme.paddingSmall
+
+                        Label {
+                            id: iaTitleLbl
+                            width: Math.min(Math.ceil(iaTitleMetrics.advanceWidth) + 2, parent.width - (iaExplicit.visible ? iaExplicit.width + Theme.paddingSmall : 0))
+                            text: (page.itemData && page.itemData.title) ? page.itemData.title : ""
+                            font.pixelSize: Theme.fontSizeLarge
+                            color: Theme.primaryColor
+                            wrapMode: Text.Wrap
+                            maximumLineCount: 2
+                            elide: Text.ElideRight
+                        }
+
+                        ExplicitBadge {
+                            id: iaExplicit
+                            visible: !!(page.itemData && page.itemData.isExplicit)
+                            anchors.verticalCenter: iaTitleLbl.verticalCenter
+                            badgeSize: Math.round(Theme.fontSizeSmall * 1.05)
+                        }
                     }
 
                     Label {
