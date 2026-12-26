@@ -21,6 +21,7 @@ Page {
         "subtitle": "",
         "description": "",
         "thumb": initialThumb,
+        "isExplicit": false,
         "tracks": [],
         "shelves": []
     })
@@ -124,12 +125,32 @@ Page {
                     width: Math.max(Theme.itemSizeHuge * 1.5, parent.width - (page.isLandscape ? Theme.itemSizeHuge * 1.45 : Math.min(parent.width * 0.40, Theme.itemSizeHuge * 1.55)) - Theme.paddingLarge)
                     spacing: Theme.paddingSmall
 
-                    Label {
+                    TextMetrics {
+                        id: bdTitleMetrics
+                        font: bdTitleLbl.font
+                        text: bdTitleLbl.text
+                    }
+
+                    Row {
                         width: parent.width
-                        text: page.detail.title || page.initialTitle
-                        font.pixelSize: Theme.fontSizeLarge
-                        color: Theme.highlightColor
-                        wrapMode: Text.Wrap
+                        spacing: Theme.paddingSmall
+
+                        Label {
+                            id: bdTitleLbl
+                            width: Math.min(Math.ceil(bdTitleMetrics.advanceWidth) + 2, parent.width - (bdExplicit.visible ? bdExplicit.width + Theme.paddingSmall : 0))
+                            text: page.detail.title || page.initialTitle
+                            font.pixelSize: Theme.fontSizeLarge
+                            color: Theme.highlightColor
+                            wrapMode: Text.Wrap
+                        }
+
+                        ExplicitBadge {
+                            id: bdExplicit
+                            visible: !!(page.detail && page.detail.isExplicit)
+                            anchors.verticalCenter: parent.verticalCenter
+                            highlighted: true
+                            badgeSize: Math.round(Theme.fontSizeSmall * 1.05)
+                        }
                     }
 
                     // Jolla guideline: tappable artist link uses primaryColor -> highlightColor on press, height >= itemSizeSmall

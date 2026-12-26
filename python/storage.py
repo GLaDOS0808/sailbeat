@@ -88,24 +88,32 @@ class SailBeatStorage:
                 );
                 """
             )
+            # Non-destructive schema migration for explicit & artist_id metadata
+            for tbl in ("favorites", "history"):
+                for col_sql in ("is_explicit INTEGER DEFAULT 0", "artist_id TEXT DEFAULT ''"):
+                    try:
+                        cur.execute(f"ALTER TABLE {tbl} ADD COLUMN {col_sql}")
+                    except sqlite3.OperationalError:
+                        pass
             self._conn.commit()
 
     def _row_to_track(self, row):
         vid = row["video_id"]
-        offline_path = self.offline_path(vid)
+        keys = row.keys()
         return {
             "kind": "song",
             "videoId": vid,
             "browseId": "",
             "title": row["title"],
             "artist": row["artist"],
-            "artistId": "",
+            "artistId": row["artist_id"] if "artist_id" in keys else "",
             "album": row["album"],
             "albumId": row["album_id"],
             "subtitle": " • ".join(p for p in (row["artist"], row["album"]) if p),
             "duration": row["duration"],
             "durationSec": row["duration_sec"],
             "thumb": _upgrade_thumb(row["thumb"]),
+            "isExplicit": bool(row["is_explicit"]) if "is_explicit" in keys else False,
             "isOffline": self.is_offline(vid),
         }
 
@@ -199,18 +207,20 @@ class SailBeatStorage:
             self._conn.execute(
                 """
                 INSERT OR REPLACE INTO favorites
-                (video_id, title, artist, album, album_id, duration, duration_sec, thumb, added_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (video_id, title, artist, artist_id, album, album_id, duration, duration_sec, thumb, is_explicit, added_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     track["videoId"],
                     track.get("title", "Untitled"),
                     track.get("artist", "Unknown Artist"),
+                    track.get("artistId", ""),
                     track.get("album", ""),
                     track.get("albumId", ""),
                     track.get("duration", ""),
                     int(track.get("durationSec") or 0),
                     track.get("thumb", ""),
+                    1 if track.get("isExplicit") else 0,
                     int(time.time()),
                 ),
             )
@@ -242,18 +252,20 @@ class SailBeatStorage:
             self._conn.execute(
                 """
                 INSERT OR REPLACE INTO history
-                (video_id, title, artist, album, album_id, duration, duration_sec, thumb, played_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (video_id, title, artist, artist_id, album, album_id, duration, duration_sec, thumb, is_explicit, played_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     track["videoId"],
                     track.get("title", "Untitled"),
                     track.get("artist", "Unknown Artist"),
+                    track.get("artistId", ""),
                     track.get("album", ""),
                     track.get("albumId", ""),
                     track.get("duration", ""),
                     int(track.get("durationSec") or 0),
                     track.get("thumb", ""),
+                    1 if track.get("isExplicit") else 0,
                     int(time.time()),
                 ),
             )

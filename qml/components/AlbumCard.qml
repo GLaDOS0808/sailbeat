@@ -41,13 +41,26 @@ BackgroundItem {
             }
         }
 
-        Label {
+        Row {
             width: parent.width
-            text: cardData.title || ""
-            font.pixelSize: Theme.fontSizeSmall
-            color: card.highlighted ? Theme.highlightColor : Theme.primaryColor
-            maximumLineCount: 1
-            truncationMode: TruncationMode.Fade
+            spacing: Theme.paddingSmall / 2
+
+            Label {
+                width: Math.min(implicitWidth, parent.width - (cardExplicit.visible ? cardExplicit.width + Theme.paddingSmall / 2 : 0))
+                text: cardData.title || ""
+                font.pixelSize: Theme.fontSizeSmall
+                color: card.highlighted ? Theme.highlightColor : Theme.primaryColor
+                maximumLineCount: 1
+                truncationMode: TruncationMode.Fade
+            }
+
+            ExplicitBadge {
+                id: cardExplicit
+                visible: !!(cardData && cardData.isExplicit)
+                anchors.verticalCenter: parent.verticalCenter
+                highlighted: card.highlighted
+                badgeSize: Math.round(Theme.fontSizeExtraSmall * 0.88)
+            }
         }
 
         Label {

@@ -96,12 +96,25 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 2
 
-                    Label {
+                    Row {
                         width: parent.width
-                        text: app.currentTrack ? app.currentTrack.title : ""
-                        font.pixelSize: Theme.fontSizeSmall
-                        color: tapArea.highlighted ? Theme.highlightColor : Theme.primaryColor
-                        truncationMode: TruncationMode.Fade
+                        spacing: Theme.paddingSmall
+
+                        Label {
+                            width: Math.min(implicitWidth, parent.width - (mpExplicit.visible ? mpExplicit.width + Theme.paddingSmall : 0))
+                            text: app.currentTrack ? app.currentTrack.title : ""
+                            font.pixelSize: Theme.fontSizeSmall
+                            color: tapArea.highlighted ? Theme.highlightColor : Theme.primaryColor
+                            truncationMode: TruncationMode.Fade
+                        }
+
+                        ExplicitBadge {
+                            id: mpExplicit
+                            visible: !!(app.currentTrack && app.currentTrack.isExplicit)
+                            anchors.verticalCenter: parent.verticalCenter
+                            highlighted: tapArea.highlighted
+                            badgeSize: Math.round(Theme.fontSizeExtraSmall * 0.92)
+                        }
                     }
 
                     Label {

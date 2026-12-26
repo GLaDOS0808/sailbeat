@@ -115,12 +115,24 @@ Page {
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 2
 
-                    Label {
+                    Row {
                         width: parent.width
-                        text: modelData.title || ""
-                        font.pixelSize: Theme.fontSizeMedium
-                        color: qItem.highlighted ? Theme.highlightColor : Theme.primaryColor
-                        truncationMode: TruncationMode.Fade
+                        spacing: Theme.paddingSmall
+
+                        Label {
+                            width: Math.min(implicitWidth, parent.width - (qExplicit.visible ? qExplicit.width + Theme.paddingSmall : 0))
+                            text: modelData.title || ""
+                            font.pixelSize: Theme.fontSizeMedium
+                            color: qItem.highlighted ? Theme.highlightColor : Theme.primaryColor
+                            truncationMode: TruncationMode.Fade
+                        }
+
+                        ExplicitBadge {
+                            id: qExplicit
+                            visible: !!(modelData && modelData.isExplicit)
+                            anchors.verticalCenter: parent.verticalCenter
+                            highlighted: qItem.highlighted
+                        }
                     }
 
                     Label {

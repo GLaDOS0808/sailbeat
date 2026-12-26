@@ -135,12 +135,25 @@ ListItem {
             anchors.verticalCenter: parent.verticalCenter
             spacing: 2
 
-            Label {
+            Row {
                 width: parent.width
-                text: trackData.title || ""
-                font.pixelSize: Theme.fontSizeMedium
-                color: item.isCurrent ? Theme.highlightColor : Theme.primaryColor
-                truncationMode: TruncationMode.Fade
+                spacing: Theme.paddingSmall
+
+                Label {
+                    id: tiTitleLbl
+                    width: Math.min(implicitWidth, parent.width - (tiExplicit.visible ? tiExplicit.width + Theme.paddingSmall : 0))
+                    text: trackData.title || ""
+                    font.pixelSize: Theme.fontSizeMedium
+                    color: item.isCurrent ? Theme.highlightColor : Theme.primaryColor
+                    truncationMode: TruncationMode.Fade
+                }
+
+                ExplicitBadge {
+                    id: tiExplicit
+                    visible: !!(trackData && trackData.isExplicit)
+                    anchors.verticalCenter: parent.verticalCenter
+                    highlighted: item.isCurrent
+                }
             }
 
             Label {

@@ -1,5 +1,6 @@
 import QtQuick 2.6
 import Sailfish.Silica 1.0
+import "../components"
 
 Page {
     id: page
@@ -83,6 +84,7 @@ Page {
                 lyricsText = res.lyrics || ""
                 lyricsSource = res.source || ""
                 loadingLyrics = false
+                syncedLyricsView.positionViewAtBeginning()
                 updateActiveLyric(player.position)
             } else {
                 syncedLines = []
@@ -90,11 +92,13 @@ Page {
                 lyricsText = (res && res.available) ? res.lyrics : "Lyrics unavailable for this track."
                 lyricsSource = (res && res.source) ? res.source : ""
                 loadingLyrics = false
+                plainLyricsFlickable.contentY = 0
             }
         }, function(err) {
             loadingLyrics = false
             syncedLines = []
             lyricsText = "Could not fetch lyrics."
+            plainLyricsFlickable.contentY = 0
         })
     }
 
@@ -119,6 +123,8 @@ Page {
             page.seekGrace = false
             seekGraceTimer.stop()
             seekSlider.value = 0
+            syncedLyricsView.positionViewAtBeginning()
+            plainLyricsFlickable.contentY = 0
             if (page.showLyrics) {
                 page.loadLyricsIfNeeded()
             }
@@ -298,11 +304,24 @@ Page {
 
                             delegate: BackgroundItem {
                                 id: lyricRow
+                                property bool isBreak: !!(modelData && modelData.isBreak)
                                 property bool isActive: index === page.activeLyricIndex
                                 property bool isPast: page.activeLyricIndex >= 0 && index < page.activeLyricIndex
+                                property real breakProgress: {
+                                    if (!isBreak) return 0.0
+                                    if (isPast) return 1.0
+                                    if (!isActive) return 0.0
+                                    var span = Math.max(1000, (modelData.endMs || 0) - (modelData.timeMs || 0))
+                                    var p = (player.position - (modelData.timeMs || 0)) / span
+                                    return Math.max(0.0, Math.min(1.0, p))
+                                }
                                 width: syncedLyricsView.width
-                                height: Math.max(Theme.itemSizeExtraSmall, lyricLineLbl.implicitHeight + Theme.paddingMedium)
+                                height: isBreak
+                                    ? Theme.itemSizeSmall
+                                    : Math.max(Theme.itemSizeExtraSmall, lyricLineLbl.implicitHeight + Theme.paddingMedium)
+                                enabled: !isBreak
                                 onClicked: {
+                                    if (isBreak) return
                                     page.lyricsManualScroll = false
                                     lyricsScrollResumeTimer.stop()
                                     page.seekGrace = true
@@ -312,14 +331,40 @@ Page {
                                     player.seek(modelData.timeMs)
                                 }
 
+                                // Instrumental / silence countdown dots (Apple Music / YT Music style)
+                                Row {
+                                    visible: lyricRow.isBreak
+                                    anchors.left: parent.left
+                                    anchors.leftMargin: Theme.paddingLarge
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: Theme.paddingMedium
+
+                                    Repeater {
+                                        model: 3
+                                        delegate: Rectangle {
+                                            property real dotPhase: Math.max(0.0, Math.min(1.0, (lyricRow.breakProgress - index * 0.33) / 0.34))
+                                            property real dotSize: Math.round(Theme.dp(10))
+                                            width: dotSize
+                                            height: dotSize
+                                            radius: dotSize / 2
+                                            color: lyricRow.isActive ? Theme.highlightColor : Theme.primaryColor
+                                            opacity: lyricRow.isActive ? (0.24 + 0.76 * dotPhase) : (lyricRow.isPast ? 0.18 : 0.25)
+                                            scale: lyricRow.isActive ? (0.9 + 0.28 * dotPhase) : 0.9
+
+                                            Behavior on opacity { FadeAnimation { duration: 180 } }
+                                        }
+                                    }
+                                }
+
                                 Label {
                                     id: lyricLineLbl
+                                    visible: !lyricRow.isBreak
                                     anchors.left: parent.left
                                     anchors.right: parent.right
                                     anchors.leftMargin: Theme.paddingLarge
                                     anchors.rightMargin: Theme.paddingLarge
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: modelData.text
+                                    text: modelData.text || ""
                                     wrapMode: Text.Wrap
                                     font.pixelSize: lyricRow.isActive ? Theme.fontSizeLarge : Theme.fontSizeMedium
                                     font.bold: lyricRow.isActive
@@ -335,6 +380,7 @@ Page {
 
                         // Plain Static Lyrics Fallback
                         SilicaFlickable {
+                            id: plainLyricsFlickable
                             anchors.fill: parent
                             visible: !page.loadingLyrics && page.syncedLines.length === 0
                             clip: true
@@ -378,15 +424,41 @@ Page {
                         width: parent.width
                         spacing: 0
 
-                        Label {
+                        Item {
                             width: parent.width
-                            text: app.currentTrack ? app.currentTrack.title : "Nothing playing"
-                            font.pixelSize: Theme.fontSizeExtraLarge
-                            color: Theme.highlightColor
-                            wrapMode: Text.Wrap
-                            maximumLineCount: 2
-                            elide: Text.ElideRight
-                            horizontalAlignment: page.isLandscape ? Text.AlignLeft : Text.AlignHCenter
+                            height: npTitleRow.height
+
+                            TextMetrics {
+                                id: npTitleMetrics
+                                font: npTitleLbl.font
+                                text: npTitleLbl.text
+                            }
+
+                            Row {
+                                id: npTitleRow
+                                x: page.isLandscape ? 0 : Math.round((parent.width - width) / 2)
+                                spacing: Theme.paddingSmall
+
+                                Label {
+                                    id: npTitleLbl
+                                    width: Math.min(Math.ceil(npTitleMetrics.advanceWidth) + 2, parent.parent.width - (npExplicit.visible ? npExplicit.width + Theme.paddingSmall : 0))
+                                    text: app.currentTrack ? app.currentTrack.title : "Nothing playing"
+                                    font.pixelSize: Theme.fontSizeExtraLarge
+                                    color: Theme.highlightColor
+                                    wrapMode: Text.Wrap
+                                    maximumLineCount: 2
+                                    elide: Text.ElideRight
+                                    horizontalAlignment: page.isLandscape ? Text.AlignLeft : Text.AlignHCenter
+                                }
+
+                                ExplicitBadge {
+                                    id: npExplicit
+                                    visible: !!(app.currentTrack && app.currentTrack.isExplicit)
+                                    anchors.verticalCenter: npTitleLbl.verticalCenter
+                                    highlighted: true
+                                    badgeSize: Math.round(Theme.fontSizeSmall * 1.1)
+                                }
+                            }
                         }
 
                         // Jolla guideline: interactive item uses primaryColor -> highlightColor on press, height >= itemSizeSmall

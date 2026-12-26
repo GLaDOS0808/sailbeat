@@ -146,6 +146,17 @@ def _walk(node, key):
             yield from _walk(item, key)
 
 
+def _has_explicit_badge(obj):
+    """Return True if the item's own badges/subtitleBadges include MUSIC_EXPLICIT_BADGE."""
+    if not isinstance(obj, dict):
+        return False
+    for field in ("badges", "subtitleBadges"):
+        for badge in _walk(obj.get(field, []), "musicInlineBadgeRenderer"):
+            if badge.get("icon", {}).get("iconType") == "MUSIC_EXPLICIT_BADGE":
+                return True
+    return False
+
+
 class InnerTubeClient:
     def __init__(self, gl="US", hl="en"):
         self.gl = gl or "US"
@@ -339,6 +350,7 @@ class InnerTubeClient:
             "duration": duration,
             "durationSec": duration_sec,
             "thumb": thumb,
+            "isExplicit": _has_explicit_badge(item),
         }
 
     def _parse_two_row_item(self, item):
@@ -414,6 +426,7 @@ class InnerTubeClient:
             "duration": "",
             "durationSec": 0,
             "thumb": thumb,
+            "isExplicit": _has_explicit_badge(item),
         }
 
     # --- Public API ---
@@ -548,6 +561,7 @@ class InnerTubeClient:
                             "duration": card_dur,
                             "durationSec": _parse_duration_sec(card_dur),
                             "thumb": thumb,
+                            "isExplicit": _has_explicit_badge(card),
                         })
 
             # Parse nested top-card items (e.g. an artist's top songs under the top card)
@@ -592,6 +606,7 @@ class InnerTubeClient:
         thumb = ""
         artist = ""
         artist_id = ""
+        is_explicit = False
         kind = "artist" if browse_id.startswith("UC") else ("album" if browse_id.startswith("MPRE") else "playlist")
 
         # Parse header across multiple possible YouTube Music header renderers
@@ -644,6 +659,8 @@ class InnerTubeClient:
                 else:
                     description = _runs_text(desc_obj).strip() or description
                 thumb = _best_thumb(hdr.get("thumbnail", {}), 720) or _best_thumb(hdr.get("foregroundThumbnail", {}), 720) or thumb
+                if _has_explicit_badge(hdr):
+                    is_explicit = True
                 break
             if title:
                 break
@@ -713,6 +730,7 @@ class InnerTubeClient:
             "subtitle": subtitle,
             "description": description,
             "thumb": thumb,
+            "isExplicit": is_explicit,
             "tracks": tracks,
             "shelves": shelves,
         }
@@ -792,6 +810,7 @@ class InnerTubeClient:
                 "duration": dur,
                 "durationSec": _parse_duration_sec(dur),
                 "thumb": thumb,
+                "isExplicit": _has_explicit_badge(item),
             })
 
         lyrics_id = ""
@@ -805,24 +824,54 @@ class InnerTubeClient:
 
     @staticmethod
     def _parse_lrc(lrc_text):
-        """Parse LRC '[mm:ss.xx] line' text into sorted [{timeMs, text}, ...] entries."""
+        """Parse LRC '[mm:ss.xx] line' text into sorted entries with instrumental break dots."""
         if not lrc_text:
             return []
-        entries = []
+        raw_events = []
         ts_re = re.compile(r"\[(\d+):(\d+(?:\.\d+)?)\]")
         for raw_line in lrc_text.splitlines():
             matches = list(ts_re.finditer(raw_line))
             if not matches:
                 continue
             lyric = ts_re.sub("", raw_line).strip()
-            if not lyric:
-                continue
             for m in matches:
                 mins = int(m.group(1))
                 secs = float(m.group(2))
                 ms = int(round((mins * 60.0 + secs) * 1000.0))
-                entries.append({"timeMs": ms, "text": lyric})
-        entries.sort(key=lambda e: e["timeMs"])
+                raw_events.append((ms, lyric))
+        raw_events.sort(key=lambda e: e[0])
+        if not raw_events:
+            return []
+
+        # Build entries with explicit or inferred instrumental silence dots (Apple Music / YT Music style)
+        entries = []
+        # Find first non-empty lyric for intro silence dot check
+        first_lyric_idx = next((i for i, (_, txt) in enumerate(raw_events) if txt), None)
+        if first_lyric_idx is None:
+            return []
+        first_ms = raw_events[first_lyric_idx][0]
+        if first_ms >= 5000:
+            entries.append({"timeMs": 0, "endMs": first_ms, "text": "", "isBreak": True})
+
+        pending_empty_ms = None
+        last_lyric_ms = None
+        for ms, txt in raw_events[first_lyric_idx:]:
+            if not txt:
+                if pending_empty_ms is None:
+                    pending_empty_ms = ms
+                continue
+            # Check for explicit empty-line instrumental break (>= 4s)
+            if pending_empty_ms is not None and (ms - pending_empty_ms) >= 4000:
+                entries.append({"timeMs": pending_empty_ms, "endMs": ms, "text": "", "isBreak": True})
+            # Or inferred long instrumental gap between two vocal lines (>= 9s)
+            elif last_lyric_ms is not None and (ms - last_lyric_ms) >= 9000:
+                break_start = last_lyric_ms + 3800
+                if (ms - break_start) >= 4000:
+                    entries.append({"timeMs": break_start, "endMs": ms, "text": "", "isBreak": True})
+            pending_empty_ms = None
+            entries.append({"timeMs": ms, "endMs": 0, "text": txt, "isBreak": False})
+            last_lyric_ms = ms
+
         return entries
 
     @staticmethod
