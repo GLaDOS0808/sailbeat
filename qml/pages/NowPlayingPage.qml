@@ -11,6 +11,9 @@ Page {
     property string lyricsText: ""
     property string lyricsSource: ""
     property string lyricsVideoId: ""
+    property var syncedLines: []
+    property int activeLyricIndex: -1
+    property bool lyricsManualScroll: false
     property bool seekGrace: false
 
     Timer {
@@ -21,6 +24,33 @@ Page {
             if (!seekSlider.down) {
                 seekSlider.value = player.position
             }
+        }
+    }
+
+    Timer {
+        id: lyricsScrollResumeTimer
+        interval: 3500
+        onTriggered: page.lyricsManualScroll = false
+    }
+
+    function updateActiveLyric(posMs) {
+        var lines = page.syncedLines
+        if (!lines || lines.length === 0) {
+            if (page.activeLyricIndex !== -1) page.activeLyricIndex = -1
+            return
+        }
+        // Slight 180ms vocal anticipation so highlighting feels snappy
+        var t = (posMs || 0) + 180
+        var idx = -1
+        for (var i = 0; i < lines.length; i++) {
+            if (lines[i].timeMs <= t) {
+                idx = i
+            } else {
+                break
+            }
+        }
+        if (idx !== page.activeLyricIndex) {
+            page.activeLyricIndex = idx
         }
     }
 
@@ -37,25 +67,44 @@ Page {
 
     function loadLyricsIfNeeded() {
         if (!app.currentTrack || !app.currentTrack.videoId) return
-        if (lyricsVideoId === app.currentTrack.videoId && (lyricsText !== "" || !loadingLyrics)) return
+        if (lyricsVideoId === app.currentTrack.videoId && (lyricsText !== "" || syncedLines.length > 0 || !loadingLyrics)) return
         lyricsVideoId = app.currentTrack.videoId
         lyricsText = ""
         lyricsSource = ""
+        syncedLines = []
+        activeLyricIndex = -1
+        lyricsManualScroll = false
         loadingLyrics = true
-        py.call("bridge.get_lyrics", [app.currentTrack.videoId, app.currentTrack.title || "", app.currentTrack.artist || ""], function(res) {
+        var durSec = Math.floor(app.trackDurationMs / 1000)
+        py.call("bridge.get_lyrics", [app.currentTrack.videoId, app.currentTrack.title || "", app.currentTrack.artist || "", durSec], function(res) {
             if (!app.currentTrack || app.currentTrack.videoId !== lyricsVideoId) return
-            lyricsText = (res && res.available) ? res.lyrics : "Lyrics unavailable for this track."
-            lyricsSource = (res && res.source) ? res.source : ""
-            loadingLyrics = false
+            if (res && res.synced && res.lines && res.lines.length > 0) {
+                syncedLines = res.lines
+                lyricsText = res.lyrics || ""
+                lyricsSource = res.source || ""
+                loadingLyrics = false
+                updateActiveLyric(player.position)
+            } else {
+                syncedLines = []
+                activeLyricIndex = -1
+                lyricsText = (res && res.available) ? res.lyrics : "Lyrics unavailable for this track."
+                lyricsSource = (res && res.source) ? res.source : ""
+                loadingLyrics = false
+            }
         }, function(err) {
             loadingLyrics = false
+            syncedLines = []
             lyricsText = "Could not fetch lyrics."
         })
     }
 
     function toggleLyrics() {
         page.showLyrics = !page.showLyrics
-        if (page.showLyrics) page.loadLyricsIfNeeded()
+        if (page.showLyrics) {
+            page.lyricsManualScroll = false
+            page.loadLyricsIfNeeded()
+            page.updateActiveLyric(player.position)
+        }
     }
 
     Connections {
@@ -64,6 +113,9 @@ Page {
             page.lyricsVideoId = ""
             page.lyricsText = ""
             page.lyricsSource = ""
+            page.syncedLines = []
+            page.activeLyricIndex = -1
+            page.lyricsManualScroll = false
             page.seekGrace = false
             seekGraceTimer.stop()
             seekSlider.value = 0
@@ -78,6 +130,9 @@ Page {
         onPositionChanged: {
             if (!seekSlider.down && !page.seekGrace) {
                 seekSlider.value = player.position
+            }
+            if (page.showLyrics && page.syncedLines.length > 0) {
+                page.updateActiveLyric(player.position)
             }
         }
     }
@@ -177,50 +232,140 @@ Page {
                         }
                     }
 
-                    // Lyrics View
-                    SilicaFlickable {
+                    // Full-height Lyrics Container (fixes centered BusyIndicator + Live Synced Lyrics)
+                    Item {
                         anchors.fill: parent
                         visible: page.showLyrics
-                        clip: true
-                        contentHeight: lyricsCol.height + Theme.paddingLarge
 
                         Rectangle {
                             anchors.fill: parent
-                            color: Theme.rgba(Theme.highlightDimmerColor, 0.48)
+                            color: Theme.rgba(Theme.highlightDimmerColor, 0.36)
                         }
 
-                        Column {
-                            id: lyricsCol
-                            width: parent.width - 2 * Theme.paddingLarge
-                            x: Theme.paddingLarge
-                            y: Theme.paddingLarge
-                            spacing: Theme.paddingMedium
-
-                            BusyIndicator {
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                size: BusyIndicatorSize.Medium
-                                running: page.loadingLyrics
-                                visible: page.loadingLyrics
-                            }
-
-                            Label {
-                                width: parent.width
-                                text: page.lyricsText
-                                color: Theme.primaryColor
-                                font.pixelSize: Theme.fontSizeMedium
-                                wrapMode: Text.Wrap
-                            }
-
-                            Label {
-                                width: parent.width
-                                text: page.lyricsSource
-                                color: Theme.secondaryColor
-                                font.pixelSize: Theme.fontSizeExtraSmall
-                                visible: text !== ""
-                            }
+                        BusyIndicator {
+                            anchors.centerIn: parent
+                            size: BusyIndicatorSize.Large
+                            running: page.loadingLyrics
+                            visible: page.loadingLyrics
                         }
 
-                        VerticalScrollDecorator {}
+                        // Live Time-Synced Lyrics ListView (tap any line to seek!)
+                        SilicaListView {
+                            id: syncedLyricsView
+                            anchors.fill: parent
+                            clip: true
+                            visible: !page.loadingLyrics && page.syncedLines.length > 0
+                            model: page.syncedLines
+                            currentIndex: page.activeLyricIndex
+                            highlightFollowsCurrentItem: true
+                            highlightMoveDuration: 320
+                            preferredHighlightBegin: height * 0.34
+                            preferredHighlightEnd: height * 0.56
+                            highlightRangeMode: (page.lyricsManualScroll || page.activeLyricIndex < 0)
+                                ? ListView.NoHighlightRange
+                                : ListView.ApplyRange
+
+                            onMovementStarted: {
+                                page.lyricsManualScroll = true
+                                lyricsScrollResumeTimer.stop()
+                            }
+                            onMovementEnded: {
+                                lyricsScrollResumeTimer.restart()
+                            }
+
+                            header: Item {
+                                width: syncedLyricsView.width
+                                height: Math.max(Theme.paddingLarge, syncedLyricsView.height * 0.28)
+                            }
+
+                            footer: Item {
+                                width: syncedLyricsView.width
+                                height: Math.max(Theme.itemSizeLarge, syncedLyricsView.height * 0.30)
+
+                                Label {
+                                    anchors.top: parent.top
+                                    anchors.topMargin: Theme.paddingLarge
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.leftMargin: Theme.paddingLarge
+                                    anchors.rightMargin: Theme.paddingLarge
+                                    text: page.lyricsSource
+                                    color: Theme.secondaryColor
+                                    font.pixelSize: Theme.fontSizeExtraSmall
+                                    visible: text !== ""
+                                }
+                            }
+
+                            delegate: BackgroundItem {
+                                id: lyricRow
+                                property bool isActive: index === page.activeLyricIndex
+                                property bool isPast: page.activeLyricIndex >= 0 && index < page.activeLyricIndex
+                                width: syncedLyricsView.width
+                                height: Math.max(Theme.itemSizeExtraSmall, lyricLineLbl.implicitHeight + Theme.paddingMedium)
+                                onClicked: {
+                                    page.lyricsManualScroll = false
+                                    lyricsScrollResumeTimer.stop()
+                                    page.seekGrace = true
+                                    seekGraceTimer.restart()
+                                    seekSlider.value = modelData.timeMs
+                                    page.activeLyricIndex = index
+                                    player.seek(modelData.timeMs)
+                                }
+
+                                Label {
+                                    id: lyricLineLbl
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.leftMargin: Theme.paddingLarge
+                                    anchors.rightMargin: Theme.paddingLarge
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: modelData.text
+                                    wrapMode: Text.Wrap
+                                    font.pixelSize: lyricRow.isActive ? Theme.fontSizeLarge : Theme.fontSizeMedium
+                                    font.bold: lyricRow.isActive
+                                    color: (lyricRow.isActive || lyricRow.highlighted) ? Theme.highlightColor : Theme.primaryColor
+                                    opacity: lyricRow.isActive ? 1.0 : (lyricRow.isPast ? 0.36 : 0.58)
+
+                                    Behavior on opacity { FadeAnimation { duration: 200 } }
+                                }
+                            }
+
+                            VerticalScrollDecorator {}
+                        }
+
+                        // Plain Static Lyrics Fallback
+                        SilicaFlickable {
+                            anchors.fill: parent
+                            visible: !page.loadingLyrics && page.syncedLines.length === 0
+                            clip: true
+                            contentHeight: lyricsCol.height + 2 * Theme.paddingLarge
+
+                            Column {
+                                id: lyricsCol
+                                width: parent.width - 2 * Theme.paddingLarge
+                                x: Theme.paddingLarge
+                                y: Theme.paddingLarge
+                                spacing: Theme.paddingMedium
+
+                                Label {
+                                    width: parent.width
+                                    text: page.lyricsText
+                                    color: Theme.primaryColor
+                                    font.pixelSize: Theme.fontSizeMedium
+                                    wrapMode: Text.Wrap
+                                }
+
+                                Label {
+                                    width: parent.width
+                                    text: page.lyricsSource
+                                    color: Theme.secondaryColor
+                                    font.pixelSize: Theme.fontSizeExtraSmall
+                                    visible: text !== ""
+                                }
+                            }
+
+                            VerticalScrollDecorator {}
+                        }
                     }
                 }
 

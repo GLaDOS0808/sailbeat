@@ -803,8 +803,132 @@ class InnerTubeClient:
 
         return {"tracks": tracks, "lyricsId": lyrics_id}
 
-    def get_lyrics(self, video_id, title="", artist=""):
-        """Fetch track lyrics from YouTube Music, with LRCLIB fallback."""
+    @staticmethod
+    def _parse_lrc(lrc_text):
+        """Parse LRC '[mm:ss.xx] line' text into sorted [{timeMs, text}, ...] entries."""
+        if not lrc_text:
+            return []
+        entries = []
+        ts_re = re.compile(r"\[(\d+):(\d+(?:\.\d+)?)\]")
+        for raw_line in lrc_text.splitlines():
+            matches = list(ts_re.finditer(raw_line))
+            if not matches:
+                continue
+            lyric = ts_re.sub("", raw_line).strip()
+            if not lyric:
+                continue
+            for m in matches:
+                mins = int(m.group(1))
+                secs = float(m.group(2))
+                ms = int(round((mins * 60.0 + secs) * 1000.0))
+                entries.append({"timeMs": ms, "text": lyric})
+        entries.sort(key=lambda e: e["timeMs"])
+        return entries
+
+    @staticmethod
+    def _clean_lyrics_query(title, artist):
+        clean_title = re.sub(
+            r"\s*[\(\[](?:official\s*(?:music\s*)?(?:video|audio|lyric\s*video|mv|m/v)|audio|lyrics?|m/v|mv|hd|4k)[\)\]]",
+            "",
+            title or "",
+            flags=re.I,
+        ).strip()
+        primary_artist = re.split(r",|&|\bfeat\.?\b|\bft\.?\b", artist or "", maxsplit=1, flags=re.I)[0].strip()
+        return clean_title or (title or "").strip(), primary_artist
+
+    def _fetch_lrclib(self, title, artist="", duration_sec=0):
+        """Fetch synced (or plain) lyrics from LRCLIB."""
+        clean_title, primary_artist = self._clean_lyrics_query(title, artist)
+        if not clean_title:
+            return None
+        headers = {"User-Agent": "SailBeat/1.1 (https://github.com/GLaDOS0808/sailbeat)"}
+
+        # 1. Exact /api/get lookup (try full artist, then primary artist)
+        candidates = []
+        if artist and artist.strip():
+            candidates.append(artist.strip())
+        if primary_artist and primary_artist not in candidates:
+            candidates.append(primary_artist)
+        if not candidates:
+            candidates.append("")
+
+        plain_fallback = None
+        for art in candidates:
+            params = {"track_name": clean_title, "artist_name": art}
+            if duration_sec and int(duration_sec) > 0:
+                params["duration"] = int(duration_sec)
+            try:
+                req = urllib.request.Request(
+                    f"https://lrclib.net/api/get?{urllib.parse.urlencode(params)}",
+                    headers=headers,
+                )
+                with urllib.request.urlopen(req, timeout=7) as resp:
+                    lrc = json.loads(resp.read().decode("utf-8"))
+                if lrc.get("syncedLyrics"):
+                    return lrc
+                if lrc.get("plainLyrics") and not plain_fallback:
+                    plain_fallback = lrc
+            except Exception:
+                # Retry without duration constraint if exact duration returned 404
+                if "duration" in params:
+                    params.pop("duration", None)
+                    try:
+                        req = urllib.request.Request(
+                            f"https://lrclib.net/api/get?{urllib.parse.urlencode(params)}",
+                            headers=headers,
+                        )
+                        with urllib.request.urlopen(req, timeout=7) as resp:
+                            lrc = json.loads(resp.read().decode("utf-8"))
+                        if lrc.get("syncedLyrics"):
+                            return lrc
+                        if lrc.get("plainLyrics") and not plain_fallback:
+                            plain_fallback = lrc
+                    except Exception:
+                        pass
+
+        # 2. Fuzzy /api/search fallback to find syncedLyrics if exact match missed
+        try:
+            q = f"{clean_title} {primary_artist}".strip()
+            req = urllib.request.Request(
+                f"https://lrclib.net/api/search?{urllib.parse.urlencode({'q': q})}",
+                headers=headers,
+            )
+            with urllib.request.urlopen(req, timeout=7) as resp:
+                hits = json.loads(resp.read().decode("utf-8"))
+            if isinstance(hits, list) and hits:
+                synced_hits = [h for h in hits if h.get("syncedLyrics")]
+                if synced_hits:
+                    if duration_sec and int(duration_sec) > 0:
+                        synced_hits.sort(key=lambda h: abs(float(h.get("duration") or 0) - float(duration_sec)))
+                    return synced_hits[0]
+                if not plain_fallback:
+                    for h in hits:
+                        if h.get("plainLyrics"):
+                            plain_fallback = h
+                            break
+        except Exception:
+            pass
+
+        return plain_fallback
+
+    def get_lyrics(self, video_id, title="", artist="", duration_sec=0):
+        """Fetch live time-synced lyrics (LRCLIB), falling back to YouTube Music / plain lyrics."""
+        lrclib_res = None
+        if title:
+            lrclib_res = self._fetch_lrclib(title, artist=artist, duration_sec=duration_sec)
+            if lrclib_res and lrclib_res.get("syncedLyrics"):
+                lines = self._parse_lrc(lrclib_res["syncedLyrics"])
+                if lines:
+                    plain = (lrclib_res.get("plainLyrics") or "").strip() or "\n".join(l["text"] for l in lines)
+                    return {
+                        "synced": True,
+                        "lines": lines,
+                        "lyrics": plain,
+                        "source": "Live lyrics • LRCLIB",
+                        "available": True,
+                    }
+
+        # Fallback to YouTube Music plain lyrics
         try:
             info = self.get_radio_and_lyrics_id(video_id)
             lyrics_id = info.get("lyricsId", "")
@@ -818,28 +942,27 @@ class InnerTubeClient:
                     text = _runs_text(shelf.get("description", {})).strip()
                     footer = _runs_text(shelf.get("footer", {})).strip()
                     if text:
-                        return {"lyrics": text, "source": footer, "available": True}
+                        return {
+                            "synced": False,
+                            "lines": [],
+                            "lyrics": text,
+                            "source": footer,
+                            "available": True,
+                        }
         except Exception:
             pass
 
-        # Fallback to LRCLIB (free open lyrics API) when YouTube Music lacks a lyrics tab
-        if title:
-            try:
-                qs = urllib.parse.urlencode({"track_name": title, "artist_name": artist or ""})
-                req = urllib.request.Request(
-                    f"https://lrclib.net/api/get?{qs}",
-                    headers={"User-Agent": "SailBeat/1.0 (https://github.com/GLaDOS0808/sailbeat)"},
-                )
-                with urllib.request.urlopen(req, timeout=8) as resp:
-                    lrc = json.loads(resp.read().decode("utf-8"))
-                plain = (lrc.get("plainLyrics") or "").strip()
-                if not plain and lrc.get("syncedLyrics"):
-                    plain = re.sub(r"^\[\d+:\d+(?:\.\d+)?\]\s*", "", lrc["syncedLyrics"], flags=re.M).strip()
-                if plain:
-                    return {"lyrics": plain, "source": "Source: LRCLIB", "available": True}
-            except Exception:
-                pass
-        return {"lyrics": "", "source": "", "available": False}
+        # Final fallback to LRCLIB plain lyrics
+        if lrclib_res and lrclib_res.get("plainLyrics"):
+            return {
+                "synced": False,
+                "lines": [],
+                "lyrics": lrclib_res["plainLyrics"].strip(),
+                "source": "Source: LRCLIB",
+                "available": True,
+            }
+
+        return {"synced": False, "lines": [], "lyrics": "", "source": "", "available": False}
 
     def _parse_hls_audio(self, hls_url, ua, quality="high"):
         """Fetch VISIONOS HLS master playlist and return selected audio VOD playlist + segments."""

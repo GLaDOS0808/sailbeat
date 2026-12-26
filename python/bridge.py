@@ -123,9 +123,9 @@ def get_radio(video_id):
     return tracks
 
 
-def get_lyrics(video_id, title="", artist=""):
+def get_lyrics(video_id, title="", artist="", duration_sec=0):
     _ensure()
-    return _client.get_lyrics(video_id, title=title, artist=artist)
+    return _client.get_lyrics(video_id, title=title, artist=artist, duration_sec=duration_sec)
 
 
 def toggle_favorite(track):
